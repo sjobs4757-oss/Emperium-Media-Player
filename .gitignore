@@ -1,0 +1,21 @@
+# Gradle
+.gradle/
+build/
+
+# IDE output and settings
+bin/
+out/
+.idea/
+*.iml
+.vscode/
+.classpath
+.project
+.settings/
+.factorypath
+
+# Fabric dev run folder
+run/
+
+# OS files
+.DS_Store
+Thumbs.db

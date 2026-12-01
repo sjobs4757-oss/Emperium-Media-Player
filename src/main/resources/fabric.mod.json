@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "videoplayer",
+  "version": "${version}",
+  "name": "Video Player",
+  "description": "Plays local videos and web pages (YouTube and other sites, through MCEF Modern's embedded Chromium) on block faces, across the sky, or in an on-screen window. Open the settings with F7 or /video.",
+  "authors": ["Bright"],
+  "license": "All rights reserved",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["me.bright.videoplayer.VideoPlayerMod"]
+  },
+  "mixins": ["videoplayer.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.18.4",
+    "minecraft": "~1.21.11",
+    "fabric-api": "*",
+    "java": ">=21"
+  },
+  "recommends": {
+    "mcef-modern": ">=0.3.3"
+  }
+}
