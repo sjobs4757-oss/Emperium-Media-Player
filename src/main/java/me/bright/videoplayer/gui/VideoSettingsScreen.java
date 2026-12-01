@@ -168,13 +168,19 @@ public final class VideoSettingsScreen extends UiPanelScreen {
                 + "A path or media-folder file plays with FFmpeg.")));
         y += UiTextField.HEIGHT + gap;
 
-        place(UiButton.secondary("Browse files", half(),
+        int third = (formW - gap * 2) / 3;
+        int lastThird = formW - (third + gap) * 2;
+        place(UiButton.secondary("Files", third,
                 b -> minecraft.setScreen(new MediaFileScreen(this)))
-            .withIcon(Icon.FOLDER).withTooltip("Pick a video from the media folder."), formX, y, half());
-        place(UiButton.secondary("Open browser", half(),
+            .withIcon(Icon.FOLDER).withTooltip("Pick a video from the media folder."), formX, y, third);
+        place(UiButton.secondary("Browser", third,
                 b -> minecraft.setScreen(new BrowserScreen(this)))
             .withIcon(Icon.GLOBE).withTooltip("Browse the web in game (F9): log in, search and pick a video. "
-                + "The page you leave open is what plays."), right, y, half());
+                + "The page you leave open is what plays."), formX + third + gap, y, third);
+        place(UiButton.secondary("Together", lastThird,
+                b -> minecraft.setScreen(new RoomsScreen(this)))
+            .withIcon(Icon.PLAY).withTooltip("Watch together (F10): join or create a room and watch the same "
+                + "web video in sync with others."), formX + (third + gap) * 2, y, lastThird);
         y += 22 + gap;
 
         place(new UiChoice<>("Display", List.of(DisplayMode.values()), config.displayMode, mode -> mode.label,

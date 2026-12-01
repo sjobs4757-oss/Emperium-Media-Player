@@ -25,6 +25,7 @@ import me.bright.videoplayer.gui.ui.Ui;
 import me.bright.videoplayer.media.VideoPlayback;
 import me.bright.videoplayer.media.VideoPlayback.PlaybackState;
 import me.bright.videoplayer.media.VideoPlayback.VideoFrame;
+import me.bright.videoplayer.together.WatchTogether;
 import me.bright.videoplayer.web.WebMedia;
 import me.bright.videoplayer.web.WebPlayer;
 import net.fabricmc.fabric.api.client.rendering.v1.world.WorldRenderContext;
@@ -180,7 +181,7 @@ public final class VideoProjector {
 
     /** Swaps the vanilla pause and chat screens for ones that show the video window. */
     public Screen replaceScreen(Screen screen) {
-        if (screen == null || config.displayMode != DisplayMode.SCREEN || !hasActivePlayback()
+        if (screen == null || displayMode() != DisplayMode.SCREEN || !hasActivePlayback()
             || (killPlaybackMode && !isKillClipVisible())) {
             return screen;
         }
@@ -221,7 +222,7 @@ public final class VideoProjector {
 
         LocalPlayer player = minecraft.player;
         ScreenGeometry screen = currentScreen(minecraft.level);
-        if (player != null && config.displayMode != DisplayMode.BLOCKS) {
+        if (player != null && displayMode() != DisplayMode.BLOCKS) {
             updateOverlayAudio(minecraft);
         } else if (player != null && screen != null) {
             updateSpatialAudio(minecraft, player, screen.center());
@@ -239,12 +240,12 @@ public final class VideoProjector {
         }
 
         boolean browsing = minecraft.screen instanceof BrowserScreen;
-        page.setFillVideo(config.browserFillVideo && !browsing);
+        page.setFillVideo(fillVideo() && !browsing);
         page.setFrameRate(config.frameRate);
 
         LocalPlayer player = minecraft.player;
         ScreenGeometry screen = currentScreen(minecraft.level);
-        if (browsing || (player != null && config.displayMode != DisplayMode.BLOCKS)) {
+        if (browsing || (player != null && displayMode() != DisplayMode.BLOCKS)) {
             updateOverlayAudio(minecraft);
         } else if (player != null && screen != null) {
             updateSpatialAudio(minecraft, player, screen.center());
@@ -304,7 +305,7 @@ public final class VideoProjector {
     public void onWorldRender(WorldRenderContext context) {
         Minecraft minecraft = Minecraft.getInstance();
         VideoPlayback active = playback;
-        DisplayMode mode = config.displayMode;
+        DisplayMode mode = displayMode();
         if (active == null && web == null) {
             return;
         }
@@ -358,6 +359,76 @@ public final class VideoProjector {
         return texture != null;
     }
 
+    // ---- settings a Watch Together leader controls --------------------------------
+
+    private static WatchTogether.Overrides roomOverrides() {
+        WatchTogether together = VideoPlayerMod.together();
+        return together == null ? null : together.overrides();
+    }
+
+    /** The display mode in effect: the room leader's while following a room, else the player's own. */
+    public DisplayMode displayMode() {
+        WatchTogether.Overrides overrides = roomOverrides();
+        return overrides != null ? overrides.mode() : config.displayMode;
+    }
+
+    private int skyboxTiles() {
+        WatchTogether.Overrides overrides = roomOverrides();
+        return overrides != null ? overrides.tiles() : config.skyboxTiles;
+    }
+
+    private String cornerA() {
+        WatchTogether.Overrides overrides = roomOverrides();
+        return overrides != null ? overrides.cornerA() : config.cornerA;
+    }
+
+    private String cornerB() {
+        WatchTogether.Overrides overrides = roomOverrides();
+        return overrides != null ? overrides.cornerB() : config.cornerB;
+    }
+
+    private boolean fillVideo() {
+        WatchTogether.Overrides overrides = roomOverrides();
+        return overrides != null ? overrides.fill() : config.browserFillVideo;
+    }
+
+    /** True (with a chat warning) when a room leader controls this player's playback. */
+    private boolean roomControlsPlayback() {
+        WatchTogether together = VideoPlayerMod.together();
+        if (together != null && together.controlsPlayback()) {
+            warn("The room leader controls playback. Leave the room to play something yourself.");
+            return true;
+        }
+        return false;
+    }
+
+    private static boolean inRoom() {
+        WatchTogether together = VideoPlayerMod.together();
+        return together != null && together.inRoom();
+    }
+
+    /**
+     * Plays the room's link (Watch Together member). Reuses the open page when
+     * there is one. Returns false when the browser is not available.
+     */
+    public boolean playRoomMedia(String url) {
+        if (!WebMedia.isAvailable()) {
+            if (!WebMedia.MISSING_MESSAGE.equals(reportedFailure)) {
+                reportedFailure = WebMedia.MISSING_MESSAGE;
+                error(WebMedia.MISSING_MESSAGE);
+            }
+            return false;
+        }
+        WebPlayer page = web;
+        if (page != null && !killPlaybackMode) {
+            page.load(url);
+            return true;
+        }
+        stopPlayback(false);
+        startWebPlayback(url);
+        return true;
+    }
+
     public boolean hasActivePlayback() {
         return playback != null || web != null;
     }
@@ -409,7 +480,7 @@ public final class VideoProjector {
 
     /** True when Screen mode has something to show in the on-screen window. */
     public boolean hasScreenVideo() {
-        return config.displayMode == DisplayMode.SCREEN && hasActivePlayback()
+        return displayMode() == DisplayMode.SCREEN && hasActivePlayback()
             && (!killPlaybackMode || isKillClipVisible());
     }
 
@@ -443,6 +514,11 @@ public final class VideoProjector {
      * when none is open. Null when MCEF Modern is missing.
      */
     public WebPlayer openBrowser() {
+        WatchTogether together = VideoPlayerMod.together();
+        if (together != null && together.controlsPlayback()) {
+            warn("The room leader picks what plays. Leave the room to browse.");
+            return null;
+        }
         if (web != null) {
             return web;
         }
@@ -645,7 +721,7 @@ public final class VideoProjector {
         }
         VideoPlayback active = playback;
         if (active == null) {
-            return config.displayMode != DisplayMode.BLOCKS || hasSavedScreen()
+            return displayMode() != DisplayMode.BLOCKS || hasSavedScreen()
                 ? "Stopped" : "Set the screen corners";
         }
         if (killPlaybackMode) {
@@ -691,19 +767,32 @@ public final class VideoProjector {
 
     /** Seeks the web video, or restarts the decoders at a selected point. */
     public void seekToFraction(double fraction) {
-        if (killPlaybackMode) {
+        double duration = durationSeconds();
+        if (duration > 0.0 && Double.isFinite(duration)) {
+            seekToSeconds(duration * Math.max(0.0, Math.min(1.0, fraction)), true);
+        }
+    }
+
+    /** Jumps forwards or backwards by a number of seconds (the -10 s / +10 s buttons). */
+    public void seekBy(double deltaSeconds) {
+        seekToSeconds(playbackPositionSeconds() + deltaSeconds, false);
+    }
+
+    private void seekToSeconds(double seconds, boolean announce) {
+        if (killPlaybackMode || roomControlsPlayback()) {
             return;
         }
-        double clamped = Math.max(0.0, Math.min(1.0, fraction));
         WebPlayer page = web;
         if (page != null) {
             double duration = page.durationSeconds();
             if (!page.hasVideo() || duration <= 0.0) {
                 return;
             }
-            double target = Math.min(Math.max(0.0, duration - 0.05), duration * clamped);
+            double target = Math.min(Math.max(0.0, duration - 0.05), Math.max(0.0, seconds));
             page.seek(target);
-            info("Seeking to " + formatTime((int) target) + ".");
+            if (announce) {
+                info("Seeking to " + formatTime((int) target) + ".");
+            }
             return;
         }
         VideoPlayback active = playback;
@@ -711,9 +800,22 @@ public final class VideoProjector {
         if (active == null || duration <= 0.0 || !Double.isFinite(duration)) {
             return;
         }
-        double target = Math.min(Math.max(0.0, duration - 0.05), duration * clamped);
+        double target = Math.min(Math.max(0.0, duration - 0.05), Math.max(0.0, seconds));
         replacePlaybackAt(active, target, active.isPaused(), true);
-        info("Seeking to " + formatTime((int) target) + ".");
+        if (announce) {
+            info("Seeking to " + formatTime((int) target) + ".");
+        }
+    }
+
+    /** Seconds buffered ahead of the playhead (web pages only; 0 otherwise). */
+    public double bufferedAheadSeconds() {
+        WebPlayer page = web;
+        return page != null && page.hasVideo() ? page.bufferedAheadSeconds() : 0.0;
+    }
+
+    public boolean isLiveStream() {
+        WebPlayer page = web;
+        return page != null && page.isLive();
     }
 
     /** Restarts stale decoders at their live timestamp after the game regains focus. */
@@ -832,12 +934,15 @@ public final class VideoProjector {
     // ---- playback control ----------------------------------------------------------
 
     public void startPlayback() {
+        if (roomControlsPlayback()) {
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.level == null) {
             warn("Join a world before playing a video.");
             return;
         }
-        if (config.displayMode == DisplayMode.BLOCKS && currentScreen(minecraft.level) == null) {
+        if (displayMode() == DisplayMode.BLOCKS && currentScreen(minecraft.level) == null) {
             warn("Set both screen corners on the same block-face plane, or choose Screen display mode.");
             return;
         }
@@ -854,6 +959,9 @@ public final class VideoProjector {
         if (decoder.isEmpty()) {
             warn("Set FFmpeg Command to an executable name or absolute path.");
             return;
+        }
+        if (inRoom()) {
+            warn("Rooms share web links only; the rest of the room won't see this local file.");
         }
 
         stopPlayback(false);
@@ -893,7 +1001,8 @@ public final class VideoProjector {
     }
 
     private void resetKillState() {
-        killPlaybackMode = config.playOnKill;
+        // Play On Kill makes no sense for a shared room video.
+        killPlaybackMode = config.playOnKill && !inRoom();
         killFrameReady = false;
         killArmedAnnounced = false;
         killPending = false;
@@ -1031,6 +1140,9 @@ public final class VideoProjector {
     }
 
     public void togglePause() {
+        if (roomControlsPlayback()) {
+            return;
+        }
         if (killPlaybackMode) {
             warn("The kill video is preloaded and controlled automatically. Use Stop to disarm it.");
             return;
@@ -1059,6 +1171,9 @@ public final class VideoProjector {
     }
 
     public void stopPlayback(boolean announce) {
+        if (announce && roomControlsPlayback()) {
+            return;
+        }
         boolean hadActivity = hasActivePlayback();
         VideoPlayback active = playback;
         playback = null;
@@ -1169,7 +1284,7 @@ public final class VideoProjector {
         float aspectRatio = textureHeight > 0
             ? Math.max(0.1f, textureWidth / (float) textureHeight)
             : 16.0f / 9.0f;
-        int horizontalTiles = Math.max(1, Math.min(12, config.skyboxTiles));
+        int horizontalTiles = Math.max(1, Math.min(12, skyboxTiles()));
         float tileWidthRadians = (float) (Math.PI * 2.0 / horizontalTiles);
         float centerHalfHeight = Math.min((float) (Math.PI * 0.49), tileWidthRadians / (2.0f * aspectRatio));
 
@@ -1286,8 +1401,8 @@ public final class VideoProjector {
         if (level == null) {
             return null;
         }
-        SavedCorner first = parseCorner(config.cornerA);
-        SavedCorner second = parseCorner(config.cornerB);
+        SavedCorner first = parseCorner(cornerA());
+        SavedCorner second = parseCorner(cornerB());
         if (first == null || second == null || !samePlane(first, second)
             || !first.dimension().equals(level.dimension().identifier().toString())) {
             return null;
@@ -1297,13 +1412,13 @@ public final class VideoProjector {
 
     /** "x, y, z (face)" for a saved corner, or null when it is not set. */
     public String cornerText(boolean first) {
-        SavedCorner corner = parseCorner(first ? config.cornerA : config.cornerB);
+        SavedCorner corner = parseCorner(first ? cornerA() : cornerB());
         return corner == null ? null : shortPos(corner.pos()) + " (" + corner.face().getName() + ")";
     }
 
     public boolean hasSavedScreen() {
-        SavedCorner first = parseCorner(config.cornerA);
-        SavedCorner second = parseCorner(config.cornerB);
+        SavedCorner first = parseCorner(cornerA());
+        SavedCorner second = parseCorner(cornerB());
         return first != null && second != null && samePlane(first, second);
     }
 

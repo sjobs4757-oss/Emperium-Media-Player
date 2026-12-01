@@ -19,3 +19,6 @@ run/
 # OS files
 .DS_Store
 Thumbs.db
+
+# JVM memory dumps (can contain anything that was in memory): never commit
+*.hprof

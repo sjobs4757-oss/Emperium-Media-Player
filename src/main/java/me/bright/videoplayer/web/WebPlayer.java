@@ -58,6 +58,18 @@ public interface WebPlayer extends AutoCloseable {
     /** 0 for live streams or before the video's length is known. */
     double durationSeconds();
 
+    /** True for a live stream (no fixed length, no seeking). */
+    boolean isLive();
+
+    /** Seconds of video buffered ahead of the playhead. */
+    double bufferedAheadSeconds();
+
+    /** True while the video is stalled waiting for data. */
+    boolean isWaiting();
+
+    /** Playback speed, used to drift back into sync without visible jumps. */
+    void setPlaybackRate(double rate);
+
     String title();
 
     void play();

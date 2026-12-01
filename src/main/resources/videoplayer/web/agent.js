@@ -53,6 +53,21 @@
     }
   }
 
+  // Seconds of media buffered ahead of the playhead.
+  function bufferedAhead(video) {
+    try {
+      var now = video.currentTime || 0;
+      for (var i = 0; i < video.buffered.length; i++) {
+        if (video.buffered.start(i) <= now + 0.25 && video.buffered.end(i) >= now) {
+          return Math.max(0, video.buffered.end(i) - now);
+        }
+      }
+    } catch (ignored) {
+      // Some players swap their source while we look.
+    }
+    return 0;
+  }
+
   function videoReport(video) {
     var duration = video.duration;
     return {
@@ -61,6 +76,8 @@
       time: video.currentTime || 0,
       duration: isFinite(duration) ? duration : 0,
       live: duration === Infinity,
+      buffered: bufferedAhead(video),
+      waiting: video.readyState < 3,
       width: video.videoWidth || 0,
       height: video.videoHeight || 0
     };
@@ -219,6 +236,10 @@
       video.pause();
     } else if (cmd.op === 'seek' && isFinite(video.duration)) {
       video.currentTime = Math.max(0, Math.min(video.duration - 0.05, +cmd.time || 0));
+    } else if (cmd.op === 'rate') {
+      video.playbackRate = Math.max(0.5, Math.min(2, +cmd.rate || 1));
+    } else if (cmd.op === 'preload') {
+      video.preload = 'auto';
     }
   }
 
@@ -254,6 +275,8 @@
             time: report.time,
             duration: report.duration,
             live: report.live,
+            buffered: report.buffered,
+            waiting: report.waiting,
             width: report.width,
             height: report.height,
             area: Math.min(rectArea(best.element), window.innerWidth * window.innerHeight)
@@ -286,6 +309,8 @@
         time: report.time,
         duration: report.duration,
         live: !!report.live,
+        buffered: report.buffered || 0,
+        waiting: !!report.waiting,
         title: document.title || ''
       });
     }

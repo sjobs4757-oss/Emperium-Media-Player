@@ -4,8 +4,10 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import me.bright.videoplayer.gui.BrowserScreen;
 import me.bright.videoplayer.gui.OverlayEditorScreen;
+import me.bright.videoplayer.gui.RoomsScreen;
 import me.bright.videoplayer.gui.VideoOverlay;
 import me.bright.videoplayer.gui.VideoSettingsScreen;
+import me.bright.videoplayer.together.WatchTogether;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -35,9 +37,11 @@ public final class VideoPlayerMod implements ClientModInitializer {
 
     private static VideoPlayerConfig config;
     private static VideoProjector projector;
+    private static WatchTogether together;
     private static KeyMapping settingsKey;
     private static KeyMapping pauseKey;
     private static KeyMapping browserKey;
+    private static KeyMapping roomsKey;
     // Screens asked for by a command open on the next tick, after chat closes.
     private static Screen pendingScreen;
 
@@ -49,10 +53,15 @@ public final class VideoPlayerMod implements ClientModInitializer {
         return projector;
     }
 
+    public static WatchTogether together() {
+        return together;
+    }
+
     @Override
     public void onInitializeClient() {
         config = VideoPlayerConfig.load(FabricLoader.getInstance().getConfigDir().resolve("videoplayer.json"));
         projector = new VideoProjector(config);
+        together = new WatchTogether(config);
 
         KeyMapping.Category category = KeyMapping.Category.register(
             Identifier.fromNamespaceAndPath(MOD_ID, "main")
@@ -66,6 +75,9 @@ public final class VideoPlayerMod implements ClientModInitializer {
         browserKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
             "key.videoplayer.browser", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F9, category
         ));
+        roomsKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+            "key.videoplayer.rooms", InputConstants.Type.KEYSYM, GLFW.GLFW_KEY_F10, category
+        ));
 
         ClientTickEvents.START_CLIENT_TICK.register(VideoPlayerMod::onTick);
         WorldRenderEvents.END_MAIN.register(context -> projector.onWorldRender(context));
@@ -76,6 +88,7 @@ public final class VideoPlayerMod implements ClientModInitializer {
         );
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> projector.onDisconnect());
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
+            together.disconnect();
             projector.stopPlayback(false);
             config.save();
         });
@@ -108,7 +121,13 @@ public final class VideoPlayerMod implements ClientModInitializer {
                 minecraft.setScreen(new BrowserScreen(null));
             }
         }
+        while (roomsKey.consumeClick()) {
+            if (minecraft.screen == null) {
+                minecraft.setScreen(new RoomsScreen(null));
+            }
+        }
         projector.onTick(minecraft);
+        together.tick(minecraft);
     }
 
     /** Called by the setScreen mixin. */
@@ -161,6 +180,10 @@ public final class VideoPlayerMod implements ClientModInitializer {
                 }))
                 .then(ClientCommandManager.literal("browser").executes(context -> {
                     pendingScreen = new BrowserScreen(null);
+                    return 1;
+                }))
+                .then(ClientCommandManager.literal("room").executes(context -> {
+                    pendingScreen = new RoomsScreen(null);
                     return 1;
                 }))
                 .then(ClientCommandManager.literal("file")

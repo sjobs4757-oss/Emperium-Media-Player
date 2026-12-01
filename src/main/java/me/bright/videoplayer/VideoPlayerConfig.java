@@ -61,6 +61,8 @@ public final class VideoPlayerConfig {
     /** Web pages: stretch the page's main video over the whole page and hide everything else. */
     public boolean browserFillVideo = true;
     public boolean playOnKill = false;
+    /** Watch Together server, as host or host:port. */
+    public String roomServer = "127.0.0.1:6667";
     public double killVideoSeconds = 3.0;
     public String cornerA = "";
     public String cornerB = "";
@@ -123,6 +125,9 @@ public final class VideoPlayerConfig {
         }
         if (cornerB == null) {
             cornerB = "";
+        }
+        if (roomServer == null || roomServer.isBlank()) {
+            roomServer = "127.0.0.1:6667";
         }
         skyboxTiles = clamp(skyboxTiles, 1, 12);
         frameRate = clamp(frameRate, 10, 60);

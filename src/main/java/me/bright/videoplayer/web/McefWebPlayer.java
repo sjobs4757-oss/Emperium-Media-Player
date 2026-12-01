@@ -257,6 +257,27 @@ final class McefWebPlayer implements WebPlayer {
     }
 
     @Override
+    public boolean isLive() {
+        return state.live();
+    }
+
+    @Override
+    public double bufferedAheadSeconds() {
+        return state.buffered();
+    }
+
+    @Override
+    public boolean isWaiting() {
+        return state.waiting();
+    }
+
+    @Override
+    public void setPlaybackRate(double rate) {
+        double clamped = Math.max(0.5, Math.min(2.0, rate));
+        command(String.format(Locale.ROOT, "{op:'rate',rate:%.3f}", clamped));
+    }
+
+    @Override
     public String title() {
         return state.title();
     }
@@ -535,7 +556,7 @@ final class McefWebPlayer implements WebPlayer {
             boolean found = agent.has("found") && agent.get("found").getAsBoolean();
             String title = agent.has("title") ? agent.get("title").getAsString() : "";
             if (!found) {
-                return new MediaState(false, false, false, 0.0, 0.0, title);
+                return new MediaState(false, false, false, 0.0, 0.0, false, 0.0, false, title);
             }
             return new MediaState(
                 true,
@@ -543,6 +564,9 @@ final class McefWebPlayer implements WebPlayer {
                 agent.get("ended").getAsBoolean(),
                 finite(agent.get("time")),
                 finite(agent.get("duration")),
+                agent.has("live") && agent.get("live").getAsBoolean(),
+                finite(agent.get("buffered")),
+                agent.has("waiting") && agent.get("waiting").getAsBoolean(),
                 title
             );
         } catch (RuntimeException exception) {
@@ -582,11 +606,12 @@ final class McefWebPlayer implements WebPlayer {
     }
 
     private record MediaState(boolean found, boolean paused, boolean ended, double time,
-                              double duration, String title) {
-        static final MediaState NONE = new MediaState(false, false, false, 0.0, 0.0, "");
+                              double duration, boolean live, double buffered, boolean waiting,
+                              String title) {
+        static final MediaState NONE = new MediaState(false, false, false, 0.0, 0.0, false, 0.0, false, "");
 
         MediaState withPaused(boolean nowPaused, double atTime) {
-            return new MediaState(found, nowPaused, ended, atTime, duration, title);
+            return new MediaState(found, nowPaused, ended, atTime, duration, live, buffered, waiting, title);
         }
     }
 
