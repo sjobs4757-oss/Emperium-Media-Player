@@ -3,6 +3,12 @@
 A Fabric mod for Minecraft 1.21.11 that plays local videos and web pages on
 block faces, around the sky, or in an on-screen window.
 
+> **Online features need an access code.** Watch Together (shared rooms) only
+> works with a personal access code from whoever runs your group's room
+> server. Everything else (local videos, the built-in browser, block screens,
+> the skybox and the on-screen window) works on its own, with no code and no
+> account.
+
 ## Install
 
 Put `Emperium-Media-Player-<version>.jar` and Fabric API (0.141.3 or newer) in the
@@ -77,6 +83,13 @@ the video stays black or shows an error.
 
 Rooms let a group watch the same web video in sync. Open them with **F10**,
 `/video room`, or **Together** in the Video tab.
+
+**You need an access code to use rooms.** There is no public server and no
+sign-up: rooms run on a server that someone in your group hosts, and only
+people they give an access code to can get in. Ask that person for one. Codes
+are personal and normally work for one computer, so don't share yours; if you
+need to use another computer, ask for another code. Without a code, Together just
+shows the access-code field and nothing else in the mod is affected.
 
 - Paste the access code you were given (it starts with `VP1-`). You only need it
   once: after that, opening Together connects automatically.
