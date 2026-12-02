@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "videoplayer",
   "version": "${version}",
-  "name": "Video Player",
+  "name": "Emperium Media Player",
   "description": "Plays local videos and web pages (YouTube and other sites, through MCEF Modern's embedded Chromium) on block faces, across the sky, or in an on-screen window. Open the settings with F7 or /video.",
   "authors": ["Bright"],
   "license": "All rights reserved (bundled MCEF Modern: LGPL-2.1; see videoplayer/THIRD_PARTY_NOTICES.md)",

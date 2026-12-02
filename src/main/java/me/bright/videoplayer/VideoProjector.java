@@ -120,7 +120,7 @@ public final class VideoProjector {
 
     private static void message(ChatFormatting color, String text) {
         Minecraft minecraft = Minecraft.getInstance();
-        Component line = Component.literal("[Video Player] ").withStyle(ChatFormatting.GOLD)
+        Component line = Component.literal("[Emperium Media Player] ").withStyle(ChatFormatting.GOLD)
             .append(Component.literal(text).withStyle(color));
         if (minecraft.player != null) {
             minecraft.player.displayClientMessage(line, false);
@@ -1220,7 +1220,7 @@ public final class VideoProjector {
             return;
         }
         releaseTexture();
-        texture = new DynamicTexture(() -> "Video Player frame", width, height, false);
+        texture = new DynamicTexture(() -> "Emperium Media Player frame", width, height, false);
         textureWidth = width;
         textureHeight = height;
         minecraft.getTextureManager().register(VIDEO_TEXTURE, texture);

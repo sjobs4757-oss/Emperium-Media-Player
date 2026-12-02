@@ -1,11 +1,11 @@
-# Video Player
+# Emperium Media Player
 
 A Fabric mod for Minecraft 1.21.11 that plays local videos and web pages on
 block faces, around the sky, or in an on-screen window.
 
 ## Install
 
-Put `Video-Player-<version>.jar` and Fabric API (0.141.3 or newer) in the
+Put `Emperium-Media-Player-<version>.jar` and Fabric API (0.141.3 or newer) in the
 instance's `mods` folder. That's all.
 
 - **Web links** (YouTube, Twitch, any site) use
@@ -29,7 +29,7 @@ the video stays black or shows an error.
 
 - **F7** or **/video** opens the settings. **F8** pauses/resumes. **F9** or
   **/video browser** opens the browser. **F10** opens Watch Together. All keys
-  can be changed in Options > Controls > Video Player.
+  can be changed in Options > Controls > Emperium Media Player.
 - The settings are in four tabs: **Video** (what to play, browser, display
   mode, resolution, frame rate, loop, FFmpeg), **Placement** (block screen,
   sky tiles, window position), **Audio** and **Kill Video**. The
@@ -45,6 +45,9 @@ the video stays black or shows an error.
   it with Done or Esc: the page keeps playing on the block screen, skybox or
   window, and its address becomes the video setting. Logins are kept between
   sessions.
+- The built-in browser draws in software by default, which avoids crashes
+  on some graphics setups. To try GPU acceleration, set `browserGpu` to `true`
+  in `config/videoplayer.json` and restart the game.
 - **Fill Video** (on by default) stretches the page's main video over the
   whole picture and hides the rest of the site, including players inside
   embedded frames. It is paused while the browser screen is open, so the page

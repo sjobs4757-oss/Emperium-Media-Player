@@ -37,7 +37,7 @@ public final class BrowserScreen extends Screen {
     private boolean pageDragging;
 
     public BrowserScreen(Screen parent) {
-        super(Component.literal("Video Player Browser"));
+        super(Component.literal("Emperium Media Player Browser"));
         this.parent = parent;
     }
 

@@ -319,7 +319,7 @@ public final class IrcClient implements AutoCloseable {
 
             send("PASS " + password);
             send("NICK " + nick);
-            send("USER " + nick + " 0 * :Video Player");
+            send("USER " + nick + " 0 * :Emperium Media Player");
 
             InputStream input = new BufferedInputStream(connection.getInputStream());
             ByteArrayOutputStream buffer = new ByteArrayOutputStream(512);

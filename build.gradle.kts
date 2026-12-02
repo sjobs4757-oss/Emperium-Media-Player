@@ -5,10 +5,10 @@ plugins {
 }
 
 group = "me.bright"
-version = "1.3.0"
+version = "1.4.0"
 
 base {
-    archivesName.set("Video-Player")
+    archivesName.set("Emperium-Media-Player")
 }
 
 repositories {
@@ -42,6 +42,8 @@ dependencies {
     }
     include(mcef)
     compileOnly("me.friwi:jcef-api:jcef-d3de827+cef-146.0.10+g8219561+chromium-146.0.7680.179")
+    // For the mixin that adds Chromium start-up flags to MCEF Modern.
+    compileOnly("me.friwi:jcefmaven:146.0.10")
 }
 
 java {

@@ -105,7 +105,7 @@ public final class MediaFileScreen extends UiPanelScreen {
     @Override
     protected void renderPanelContents(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         int headerCentre = panelY + (compact ? 14 : 18);
-        int x = Ui.dotLabel(g, font, "Video Player", formX, headerCentre, Ui.ACCENT, Ui.TEXT);
+        int x = Ui.dotLabel(g, font, "Emperium Media Player", formX, headerCentre, Ui.ACCENT, Ui.TEXT);
         Ui.dotLabel(g, font, "Media folder", x + 22, headerCentre, Ui.ACCENT, Ui.TEXT);
 
         String count = files.isEmpty()

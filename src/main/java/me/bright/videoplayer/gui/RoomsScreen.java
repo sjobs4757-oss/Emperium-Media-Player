@@ -571,7 +571,7 @@ public final class RoomsScreen extends UiPanelScreen {
     @Override
     protected void renderPanelContents(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         WatchTogether together = together();
-        int x = Ui.dotLabel(g, font, "Video Player", formX, headerCentre(), Ui.ACCENT, Ui.TEXT);
+        int x = Ui.dotLabel(g, font, "Emperium Media Player", formX, headerCentre(), Ui.ACCENT, Ui.TEXT);
         Ui.dotLabel(g, font, "Watch together", x + 22, headerCentre(), Ui.ACCENT, Ui.TEXT);
 
         String title = switch (view) {

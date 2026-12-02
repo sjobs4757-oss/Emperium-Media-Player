@@ -63,6 +63,11 @@ public final class VideoPlayerConfig {
     public int audibleDistance = 48;
     public boolean audio = true;
     public boolean loop = true;
+    /**
+     * Let the embedded browser use the GPU. Off by default: Chromium's GPU process can crash
+     * the game on some setups. Takes effect after restarting the game.
+     */
+    public boolean browserGpu = false;
     /** Web pages: stretch the page's main video over the whole page and hide everything else. */
     public boolean browserFillVideo = true;
     public boolean playOnKill = false;

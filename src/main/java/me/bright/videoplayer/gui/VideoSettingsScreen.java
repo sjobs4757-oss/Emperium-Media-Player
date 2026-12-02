@@ -51,7 +51,7 @@ public final class VideoSettingsScreen extends UiPanelScreen {
     private boolean showAppName = true;
 
     public VideoSettingsScreen(Screen parent) {
-        super(Component.literal("Video Player"), parent);
+        super(Component.literal("Emperium Media Player"), parent);
     }
 
     private static VideoPlayerConfig config() {
@@ -79,7 +79,7 @@ public final class VideoSettingsScreen extends UiPanelScreen {
             tabs.add(tab);
             tabsWidth += tab.getWidth() + (i > 0 ? 12 : 0);
         }
-        int nameWidth = Ui.dotLabelWidth(font, "Video Player") + 22;
+        int nameWidth = Ui.dotLabelWidth(font, "Emperium Media Player") + 22;
         showAppName = formX + nameWidth + tabsWidth <= panelRight() - pad;
         int tabX = showAppName ? formX + nameWidth : formX;
         for (UiTab tab : tabs) {
@@ -316,7 +316,7 @@ public final class VideoSettingsScreen extends UiPanelScreen {
     @Override
     protected void renderPanelContents(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         if (showAppName) {
-            Ui.dotLabel(g, font, "Video Player", formX, headerCentre(), Ui.ACCENT, Ui.TEXT);
+            Ui.dotLabel(g, font, "Emperium Media Player", formX, headerCentre(), Ui.ACCENT, Ui.TEXT);
         }
 
         String status = projector().statusText();

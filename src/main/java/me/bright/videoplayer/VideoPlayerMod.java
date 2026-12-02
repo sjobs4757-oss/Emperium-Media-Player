@@ -33,7 +33,7 @@ import org.slf4j.LoggerFactory;
 /** Video Player: needs only Fabric Loader and Fabric API (plus MCEF Modern for web links). */
 public final class VideoPlayerMod implements ClientModInitializer {
     public static final String MOD_ID = "videoplayer";
-    public static final Logger LOGGER = LoggerFactory.getLogger("Video Player");
+    public static final Logger LOGGER = LoggerFactory.getLogger("Emperium Media Player");
 
     private static VideoPlayerConfig config;
     private static VideoProjector projector;
@@ -99,7 +99,7 @@ public final class VideoPlayerMod implements ClientModInitializer {
             return InteractionResult.PASS;
         });
         registerCommands();
-        LOGGER.info("Video Player loaded. Press F7 or type /video for settings.");
+        LOGGER.info("Emperium Media Player loaded. Press F7 or type /video for settings.");
     }
 
     private static void onTick(Minecraft minecraft) {
