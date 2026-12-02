@@ -42,8 +42,9 @@ public final class RoomsScreen extends UiPanelScreen {
     private boolean compact;
     private int gap = 6;
 
-    private UiTextField serverField;
-    private UiTextField codeField;
+    private UiTextField inviteField;
+    private UiTextField nickField;
+    private UiToggle torToggle;
     private UiButton connectButton;
     private UiList<RoomInfo> roomList;
     private UiTextField joinPassword;
@@ -102,6 +103,9 @@ public final class RoomsScreen extends UiPanelScreen {
         help = null;
         roomList = null;
         memberList = null;
+        nickField = null;
+        torToggle = null;
+        inviteField = null;
         skyTilesSlider = null;
         moveWindowButton = null;
         makeLeaderButton = null;
@@ -164,7 +168,7 @@ public final class RoomsScreen extends UiPanelScreen {
             }
         }));
         connectButton.setPosition(formX, y);
-        UiButton other = addRenderableWidget(UiButton.link("Use a different server or access code",
+        UiButton other = addRenderableWidget(UiButton.link("Use a different access code",
             b -> pendingManualConnect = true));
         other.setPosition(connectButton.getRight() + 14, y + (22 - other.getHeight()) / 2);
         addFooter(false);
@@ -179,36 +183,47 @@ public final class RoomsScreen extends UiPanelScreen {
         int y = contentTop();
         int half = (formW - gap) / 2;
 
-        serverField = new UiTextField(font, "Server", Icon.GLOBE, half);
-        serverField.setFrame(formX, y, half);
-        serverField.setValue(config().roomServer);
-        serverField.setHintText("127.0.0.1:6667");
-        addRenderableWidget(serverField);
+        inviteField = new UiTextField(font, "Access code", Icon.TERMINAL, formW);
+        inviteField.setFrame(formX, y, formW);
+        inviteField.setMaxLength(2000);
+        inviteField.setHintText("Paste the access code you were given (starts with VP1-)");
+        addRenderableWidget(inviteField);
+        y += UiTextField.HEIGHT + gap;
 
-        codeField = new UiTextField(font, "Access code", Icon.TERMINAL, half);
-        codeField.setFrame(formX + half + gap, y, half);
-        boolean whitelisted = together.hasToken(config().roomServer);
-        codeField.setHintText(whitelisted ? "Not needed: already whitelisted" : "XXXX-XXXX-XXXX");
-        addRenderableWidget(codeField);
+        nickField = new UiTextField(font, "Room nickname", null, half);
+        nickField.setFrame(formX, y, half);
+        nickField.setValue(config().roomNickname);
+        nickField.setHintText("blank = your Minecraft name");
+        nickField.setMaxLength(30);
+        nickField.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+            "The name others in the room see. Leave blank to use your Minecraft username.")));
+        addRenderableWidget(nickField);
+        torToggle = new UiToggle("Use Tor", config().roomUseTor, formW - half - gap,
+            "Optional: also hide your IP from the server's operator by connecting through Tor. Needs Tor "
+                + "or the Tor Browser running. Not needed to join.", v -> config().roomUseTor = v);
+        torToggle.setPosition(formX + half + gap, y);
+        addRenderableWidget(torToggle);
         y += UiTextField.HEIGHT + gap;
 
         boolean connecting = together.connection() == Connection.CONNECTING;
-        connectButton = addRenderableWidget(UiButton.primary(connecting ? "Cancel" : "Connect", half, b -> {
+        connectButton = addRenderableWidget(UiButton.primary(connecting ? "Cancel" : "Join", half, b -> {
             if (together().connection() == Connection.CONNECTING) {
                 together().disconnect();
-            } else {
-                String server = serverField.getValue().trim();
-                config().roomServer = server.isEmpty() ? "127.0.0.1:6667" : server;
-                config().save();
-                together().connect(config().roomServer, codeField.getValue());
+                return;
+            }
+            config().roomNickname = nickField.getValue().trim();
+            config().save();
+            String error = together().joinWithInvite(inviteField.getValue());
+            if (error != null) {
+                showNotice(error);
             }
         }));
         connectButton.setPosition(formX, y);
         y += 22 + gap + 4;
 
         helpY = y;
-        help = "Rooms let a group watch the same web video in sync. Enter the access code you were given; "
-            + "it is only needed the first time.";
+        help = "Rooms let a group watch the same web video in sync. Paste the access code you were given; you "
+            + "only need it once. The connection is encrypted and only ever talks to the server it names.";
 
         addFooter(false);
     }
@@ -413,7 +428,7 @@ public final class RoomsScreen extends UiPanelScreen {
         if (together().isLeader()) {
             UiChoice<DisplayMode> display = new UiChoice<>("Display", List.of(DisplayMode.values()),
                 config.displayMode, mode -> mode.label, mode -> switch (mode) {
-                    case BLOCKS -> "On the block-face screen between corner A and B.";
+                    case BLOCKS -> "On the block screen marked by two corner markers (each person's nearest pair).";
                     case SKYBOX -> "Repeated around the whole sky.";
                     case SCREEN -> "In an on-screen window each member places themselves.";
                 }, half, mode -> {
@@ -429,19 +444,8 @@ public final class RoomsScreen extends UiPanelScreen {
             addRenderableWidget(skyTilesSlider);
             ry += UiTextField.HEIGHT + gap;
 
-            UiButton cornerA = addRenderableWidget(UiButton.secondary("Set corner A", half, b -> {
-                projector().saveCorner(true);
-                config().save();
-            }).withTooltip("Save the block face you are looking at as the first corner."));
-            cornerA.setPosition(rightX, ry);
-            UiButton cornerB = addRenderableWidget(UiButton.secondary("Set corner B", rightW - half - gap, b -> {
-                projector().saveCorner(false);
-                config().save();
-            }).withTooltip("Save the block face you are looking at as the opposite corner."));
-            cornerB.setPosition(rightX + half + gap, ry);
-            ry += 22 + 4;
             cornerInfoY = ry;
-            ry += (font.lineHeight + 2) * 2 + 4;
+            ry += (font.lineHeight + 2) * 2 + 6;
 
             UiToggle fill = new UiToggle("Fill video", config.browserFillVideo, half,
                 "Stretch the page's video over the whole picture and hide the rest of the site.", v -> {
@@ -536,9 +540,13 @@ public final class RoomsScreen extends UiPanelScreen {
         if (moveWindowButton != null) {
             moveWindowButton.active = mode == DisplayMode.SCREEN;
         }
+        if (torToggle != null && inviteField != null) {
+            me.bright.videoplayer.together.Invite invite = WatchTogether.parseInvite(inviteField.getValue());
+            torToggle.active = invite == null || !invite.address().toLowerCase(Locale.ROOT).contains(".onion");
+        }
         if (view == View.CONNECT && connectButton != null) {
             boolean connecting = together.connection() == Connection.CONNECTING;
-            connectButton.setMessage(Component.literal(connecting ? "Cancel" : "Connect"));
+            connectButton.setMessage(Component.literal(connecting ? "Cancel" : inviteField != null ? "Join" : "Connect"));
         }
         if (roomList != null) {
             roomList.setItems(together.rooms());
@@ -589,7 +597,8 @@ public final class RoomsScreen extends UiPanelScreen {
         if (whitelistedInfoY >= 0) {
             Ui.dotLabel(g, font, "This computer is whitelisted on " + config().roomServer, formX,
                 whitelistedInfoY + font.lineHeight / 2, Ui.GOOD, Ui.TEXT);
-            Ui.text(g, font, "Opening Together connects automatically.", formX + 17,
+            Ui.text(g, font, "Opening Together connects automatically"
+                    + (together.usesTor(config().roomServer) ? ", through Tor." : "."), formX + 17,
                 whitelistedInfoY + font.lineHeight + 6, Ui.TEXT_MUTED);
         }
         if (nowPlayingY >= 0) {
@@ -599,8 +608,10 @@ public final class RoomsScreen extends UiPanelScreen {
                 helpX, nowPlayingY + 12, Ui.TEXT);
         }
         if (cornerInfoY >= 0) {
-            drawInfo(g, "Corner A", projector().cornerText(true), helpX, cornerInfoY);
-            drawInfo(g, "Corner B", projector().cornerText(false), helpX, cornerInfoY + font.lineHeight + 2);
+            drawInfo(g, "Screen", projector().hasBlockScreen() ? projector().blockScreenText() : null, helpX,
+                cornerInfoY);
+            Ui.text(g, font, Ui.ellipsize(font, "Mark corners: EMP signs or golden-apple frames.", helpW), helpX,
+                cornerInfoY + font.lineHeight + 2, Ui.TEXT_FAINT);
         }
         if (screenInfoY >= 0) {
             WatchTogether.Overrides room = together.overrides();
@@ -610,8 +621,8 @@ public final class RoomsScreen extends UiPanelScreen {
                 Ui.text(g, font, "Waiting for the leader's settings...", helpX, y, Ui.TEXT_FAINT);
             } else {
                 drawInfo(g, "Display", room.mode().label, helpX, y);
-                drawInfo(g, "Corners", projector().cornerText(true) == null || projector().cornerText(false) == null
-                    ? null : projector().cornerText(true) + "  to  " + projector().cornerText(false), helpX, y + step);
+                drawInfo(g, "Screen", projector().hasBlockScreen() ? projector().blockScreenText() : null,
+                    helpX, y + step);
                 drawInfo(g, "Sky tiles", Integer.toString(room.tiles()), helpX, y + step * 2);
                 drawInfo(g, "Fill video", room.fill() ? "on" : "off", helpX, y + step * 3);
             }

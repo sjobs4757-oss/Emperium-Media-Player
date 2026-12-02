@@ -2,6 +2,7 @@ package me.bright.videoplayer.together;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.net.InetSocketAddress;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -58,7 +59,7 @@ public final class WatchTogether {
     }
 
     /** Display settings a member takes from the leader instead of their own config. */
-    public record Overrides(DisplayMode mode, int tiles, String cornerA, String cornerB, boolean fill) {
+    public record Overrides(DisplayMode mode, int tiles, boolean fill) {
     }
 
     private static final class MemberState {
@@ -72,14 +73,29 @@ public final class WatchTogether {
     }
 
     private final VideoPlayerConfig config;
-    private final Path authFile = FabricLoader.getInstance().getConfigDir().resolve("videoplayer-watch-together.json");
-    private Map<String, String> tokens = new LinkedHashMap<>();
+    /** Per server (host:port): this computer's login token and the server's certificate pin. Keep private. */
+    private final Path authFile = FabricLoader.getInstance().getConfigDir().resolve("videoplayer-rooms.json");
+    /** Pre-TLS credentials; replaced by invites, so it is deleted on start. */
+    private final Path legacyAuthFile =
+        FabricLoader.getInstance().getConfigDir().resolve("videoplayer-watch-together.json");
+    private Map<String, Credentials> credentials = new LinkedHashMap<>();
+
+    private static final class Credentials {
+        String token;
+        String pin;
+    }
+
 
     private IrcClient client;
     private Connection connection = Connection.OFFLINE;
     private String serverKey = "";
     private String lastError;
     private String myNick;
+    private boolean viaTor;
+
+    // Links the leader shared that this member refused (site not on the allowed list)
+    private boolean blockedLink;
+    private String lastBlockedUrl = "";
 
     // Clock
     private long clockOffsetMs;
@@ -119,7 +135,7 @@ public final class WatchTogether {
 
     public WatchTogether(VideoPlayerConfig config) {
         this.config = config;
-        loadTokens();
+        loadCredentials();
     }
 
     // ---- public state for the UI -------------------------------------------
@@ -175,17 +191,18 @@ public final class WatchTogether {
         } catch (IllegalArgumentException | NullPointerException exception) {
             mode = config.displayMode;
         }
-        return new Overrides(mode, Math.max(1, Math.min(12, state.tiles)), safe(state.a), safe(state.b), state.fill);
+        return new Overrides(mode, Math.max(1, Math.min(12, state.tiles)), state.fill);
     }
 
     public boolean hasToken(String server) {
-        return tokens.containsKey(normalizeServer(server));
+        Credentials saved = credentials.get(normalizeServer(server));
+        return saved != null && saved.token != null && saved.pin != null;
     }
 
     public String statusText() {
         return switch (connection) {
             case OFFLINE -> lastError != null ? "Offline: " + lastError : "Not connected";
-            case CONNECTING -> "Connecting to " + serverKey + "...";
+            case CONNECTING -> "Connecting to " + serverKey + (viaTor ? " through Tor" : "") + "...";
             case ONLINE -> {
                 if (room == null) {
                     yield "Connected as " + myNick;
@@ -195,6 +212,9 @@ public final class WatchTogether {
                 }
                 if (state == null) {
                     yield "Waiting for the leader";
+                }
+                if (blockedLink) {
+                    yield "Refused the leader's link (site not allowed)";
                 }
                 if (state.url.isEmpty()) {
                     yield "The leader isn't playing a web video";
@@ -219,6 +239,8 @@ public final class WatchTogether {
                 text = "leader";
             } else if (member.status == null || now - member.statusAt > STATUS_STALE_MS) {
                 text = self ? "you" : "connecting";
+            } else if (member.status.blocked) {
+                text = "won't open this site";
             } else if (member.status.loading) {
                 text = "loading";
             } else {
@@ -238,26 +260,92 @@ public final class WatchTogether {
         String key = normalizeServer(server);
         String host = key.substring(0, key.lastIndexOf(':'));
         int port = Integer.parseInt(key.substring(key.lastIndexOf(':') + 1));
-        String hwid = Hwid.get();
-        String token = tokens.get(key);
+        String hwid = Hwid.forServer(key);
+        Credentials saved = credentials.get(key);
+        String token = saved == null ? null : saved.token;
+        String pin = saved == null ? null : saved.pin;
         String code = accessCode == null ? "" : accessCode.trim();
         String password;
+        if (pin == null) {
+            lastError = "paste the access code you were given";
+            return;
+        }
         if (!code.isEmpty()) {
             password = "vp1:code:" + code.replace(":", "") + ":" + hwid;
         } else if (token != null) {
             password = "vp1:token:" + token + ":" + hwid;
         } else {
-            lastError = "enter the access code you were given";
+            lastError = "paste the access code you were given";
             return;
         }
         serverKey = key;
         lastError = null;
         connection = Connection.CONNECTING;
+        viaTor = host.endsWith(".onion") || config.roomUseTor;
         Bound listener = new Bound();
         IrcClient fresh = new IrcClient(Minecraft.getInstance(), listener);
         listener.owner = fresh;
         client = fresh;
-        fresh.connect(host, port, password, ircNick());
+        fresh.connect(host, port, password, ircNick(), viaTor ? torProxies() : List.of(), pin);
+    }
+
+    /** Reads an invite; null when the text isn't one. */
+    public static Invite parseInvite(String text) {
+        return Invite.parse(text);
+    }
+
+    /** Joins with an invite: remembers the server and its pin, then logs in with the code. */
+    public String joinWithInvite(String text) {
+        Invite invite = parseInvite(text);
+        if (invite == null) {
+            return "That isn't a valid access code: paste the whole thing (it starts with VP1-).";
+        }
+        String key = normalizeServer(invite.address());
+        Credentials saved = credentials.computeIfAbsent(key, ignored -> new Credentials());
+        if (saved.pin != null && !saved.pin.equals(invite.pin())) {
+            // A new invite for the same address with a new certificate: the server owner made a new one.
+            saved.token = null;
+        }
+        saved.pin = invite.pin();
+        saveCredentials();
+        config.roomServer = key;
+        config.save();
+        connect(key, invite.code());
+        return null;
+    }
+
+    /** Whether a connection to this address would go through Tor. */
+    public boolean usesTor(String server) {
+        String key = normalizeServer(server);
+        return key.substring(0, key.lastIndexOf(':')).endsWith(".onion") || config.roomUseTor;
+    }
+
+    /** Tor's SOCKS port: the configured one, or Tor (9050) then the Tor Browser (9150). */
+    private List<InetSocketAddress> torProxies() {
+        String setting = config.roomTorProxy == null ? "auto" : config.roomTorProxy.trim();
+        if (!setting.isEmpty() && !setting.equalsIgnoreCase("auto")) {
+            int colon = setting.lastIndexOf(':');
+            try {
+                String host = colon > 0 ? setting.substring(0, colon) : "127.0.0.1";
+                int port = colon > 0 ? Integer.parseInt(setting.substring(colon + 1)) : Integer.parseInt(setting);
+                return List.of(new InetSocketAddress(host, port));
+            } catch (NumberFormatException exception) {
+                warn("Ignoring roomTorProxy \"" + setting + "\": use host:port or auto.");
+            }
+        }
+        return List.of(new InetSocketAddress("127.0.0.1", 9050), new InetSocketAddress("127.0.0.1", 9150));
+    }
+
+    /**
+     * Only https links from sites on the allowed list are opened for a room member, so a
+     * leader can't send everyone's browser to a page that records visitors' IP addresses.
+     */
+    public boolean isAllowedRoomLink(String url) {
+        return RoomLinks.isAllowed(url, config.roomAllowedSites);
+    }
+
+    private static String hostOf(String url) {
+        return RoomLinks.hostOf(url);
     }
 
     public void disconnect() {
@@ -290,8 +378,10 @@ public final class WatchTogether {
         return host + ":" + Math.max(1, Math.min(65535, port));
     }
 
-    private static String ircNick() {
-        String name = Minecraft.getInstance().getUser().getName();
+    /** The room nickname setting, or the Minecraft username, made IRC-safe. */
+    private String ircNick() {
+        String chosen = config.roomNickname == null ? "" : config.roomNickname.trim();
+        String name = chosen.isEmpty() ? Minecraft.getInstance().getUser().getName() : chosen;
         String nick = name.replaceAll("[^A-Za-z0-9_\\-]", "");
         if (nick.isEmpty() || Character.isDigit(nick.charAt(0)) || nick.charAt(0) == '-') {
             nick = "mc_" + nick;
@@ -343,8 +433,8 @@ public final class WatchTogether {
     }
 
     private void handleToken(String token) {
-        tokens.put(serverKey, token);
-        saveTokens();
+        credentials.computeIfAbsent(serverKey, ignored -> new Credentials()).token = token;
+        saveCredentials();
         info("This computer is now whitelisted on " + serverKey + ".");
     }
 
@@ -439,6 +529,8 @@ public final class WatchTogether {
         boolean wasFollower = controlsPlayback();
         String left = room;
         room = null;
+        blockedLink = false;
+        lastBlockedUrl = "";
         leaderNick = null;
         members.clear();
         state = null;
@@ -680,8 +772,21 @@ public final class WatchTogether {
         String type = json.get("t").getAsString();
         if (type.equals("state") && sender.equalsIgnoreCase(leaderNick) && !isLeader()) {
             RoomMessages.State incoming = RoomMessages.state(json);
-            if (!WebMedia.isWebUrl(incoming.url)) {
+            if (incoming.url == null || !WebMedia.isWebUrl(incoming.url)) {
                 incoming.url = "";
+            }
+            blockedLink = false;
+            if (!incoming.url.isEmpty() && !isAllowedRoomLink(incoming.url)) {
+                blockedLink = true;
+                if (!incoming.url.equals(lastBlockedUrl)) {
+                    lastBlockedUrl = incoming.url;
+                    warn("Not opening the leader's link from " + hostOf(incoming.url)
+                        + ": that site isn't on your allowed list (roomAllowedSites in config/videoplayer.json).");
+                }
+                incoming.url = "";
+            }
+            if (incoming.title != null && incoming.title.length() > 200) {
+                incoming.title = incoming.title.substring(0, 200);
             }
             state = incoming;
             roomTopic = incoming.title == null ? roomTopic : incoming.title;
@@ -758,8 +863,6 @@ public final class WatchTogether {
         next.title = page == null ? "" : safe(page.title());
         next.mode = projector.displayMode().name();
         next.tiles = config.skyboxTiles;
-        next.a = safe(config.cornerA);
-        next.b = safe(config.cornerB);
         next.fill = config.browserFillVideo;
         next.play = page != null && page.hasVideo() && !page.isPaused() && !hold;
         next.pos = page == null ? 0.0 : page.positionSeconds();
@@ -789,8 +892,7 @@ public final class WatchTogether {
             return true;
         }
         if (!previous.url.equals(next.url) || previous.play != next.play || previous.hold != next.hold
-            || !previous.mode.equals(next.mode) || previous.tiles != next.tiles || previous.fill != next.fill
-            || !previous.a.equals(next.a) || !previous.b.equals(next.b)) {
+            || !previous.mode.equals(next.mode) || previous.tiles != next.tiles || previous.fill != next.fill) {
             return true;
         }
         double expected = previous.play ? previous.pos + (next.at - previous.at) / 1000.0 : previous.pos;
@@ -921,6 +1023,7 @@ public final class WatchTogether {
         ticksSinceStatus = 0;
         RoomMessages.Status status = new RoomMessages.Status();
         status.loading = page == null || !page.hasVideo();
+        status.blocked = blockedLink;
         if (page != null && page.hasVideo()) {
             status.buf = Math.round(page.bufferedAheadSeconds() * 10.0) / 10.0;
             status.drift = Math.round(lastDrift * 100.0) / 100.0;
@@ -936,28 +1039,39 @@ public final class WatchTogether {
 
     // ---- tokens -----------------------------------------------------------------
 
-    private void loadTokens() {
+    private void loadCredentials() {
+        try {
+            Files.deleteIfExists(legacyAuthFile);
+        } catch (IOException ignored) {
+            // Only a stale file.
+        }
         if (!Files.isRegularFile(authFile)) {
             return;
         }
         try (Reader reader = Files.newBufferedReader(authFile, StandardCharsets.UTF_8)) {
-            Map<String, String> loaded = GSON.fromJson(reader, new TypeToken<Map<String, String>>() { }.getType());
+            Map<String, Credentials> loaded =
+                GSON.fromJson(reader, new TypeToken<Map<String, Credentials>>() { }.getType());
             if (loaded != null) {
-                tokens = new LinkedHashMap<>(loaded);
+                credentials = new LinkedHashMap<>(loaded);
             }
         } catch (IOException | RuntimeException exception) {
             VideoPlayerMod.LOGGER.warn("Could not read {}.", authFile, exception);
         }
     }
 
-    private void saveTokens() {
+    private void saveCredentials() {
         try {
             Files.createDirectories(authFile.getParent());
             Path temporary = authFile.resolveSibling(authFile.getFileName() + ".tmp");
             try (Writer writer = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
-                GSON.toJson(tokens, writer);
+                GSON.toJson(credentials, writer);
             }
             Files.move(temporary, authFile, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            try {
+                Files.setPosixFilePermissions(authFile, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+            } catch (UnsupportedOperationException ignored) {
+                // Not a POSIX file system (Windows).
+            }
         } catch (IOException exception) {
             VideoPlayerMod.LOGGER.warn("Could not save {}.", authFile, exception);
         }

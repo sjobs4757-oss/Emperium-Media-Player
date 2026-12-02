@@ -21,23 +21,26 @@ import net.fabricmc.loader.api.FabricLoader;
  * This computer's hardware ID for the Watch Together whitelist. The raw machine
  * ID never leaves the computer: only a salted SHA-256 hash of it is sent, so
  * the server can recognise the computer without learning anything about it.
+ * The hash also includes the server's address, so two different servers get
+ * unrelated IDs and cannot tell that the same computer visited both.
  */
 public final class Hwid {
     private static final String SALT = "videoplayer-watch-together-v1:";
-    private static String cached;
+    private static String machine;
 
     private Hwid() {
     }
 
-    public static synchronized String get() {
-        if (cached == null) {
+    /** The ID to send to one server (given as host:port). */
+    public static synchronized String forServer(String server) {
+        if (machine == null) {
             String raw = machineId();
             if (raw == null || raw.isBlank()) {
                 raw = fallbackId();
             }
-            cached = sha256(SALT + raw.trim().toLowerCase(Locale.ROOT));
+            machine = raw.trim().toLowerCase(Locale.ROOT);
         }
-        return cached;
+        return sha256(SALT + server.toLowerCase(Locale.ROOT) + "|" + machine);
     }
 
     private static String machineId() {

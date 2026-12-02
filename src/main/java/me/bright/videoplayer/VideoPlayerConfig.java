@@ -1,6 +1,8 @@
 package me.bright.videoplayer;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.io.Reader;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +17,9 @@ import com.google.gson.JsonParseException;
 /** Every Video Player setting, saved to config/videoplayer.json. */
 public final class VideoPlayerConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    public static final List<String> DEFAULT_ROOM_SITES = List.of(
+        "youtube.com", "youtu.be", "twitch.tv", "vimeo.com", "dailymotion.com"
+    );
 
     public enum DisplayMode {
         BLOCKS("Blocks"),
@@ -63,9 +68,15 @@ public final class VideoPlayerConfig {
     public boolean playOnKill = false;
     /** Watch Together server, as host or host:port. */
     public String roomServer = "127.0.0.1:6667";
+    /** Connect to rooms through Tor (always on for .onion addresses), hiding this computer's IP. */
+    public boolean roomUseTor = false;
+    /** Tor's SOCKS proxy as host:port, or "auto" to try 9050 (Tor) then 9150 (Tor Browser). */
+    public String roomTorProxy = "auto";
+    /** Name shown to others in rooms; blank uses the Minecraft username. */
+    public String roomNickname = "";
+    /** Sites a room leader's links may come from; other links are not opened. */
+    public List<String> roomAllowedSites = new ArrayList<>(DEFAULT_ROOM_SITES);
     public double killVideoSeconds = 3.0;
-    public String cornerA = "";
-    public String cornerB = "";
     /** Screen-mode window position as a fraction of the free space (0 = left/top). */
     public double overlayX = 0.5;
     public double overlayY = 0.5;
@@ -87,7 +98,19 @@ public final class VideoPlayerConfig {
         }
         config.file = file;
         config.clamp();
+        if (hasLegacyCoordinates(file)) {
+            // Older versions saved block-screen corner coordinates; rewrite the file without them.
+            config.save();
+        }
         return config;
+    }
+
+    private static boolean hasLegacyCoordinates(Path file) {
+        try {
+            return Files.isRegularFile(file) && Files.readString(file, StandardCharsets.UTF_8).contains("\"corner");
+        } catch (IOException exception) {
+            return false;
+        }
     }
 
     public void save() {
@@ -120,14 +143,17 @@ public final class VideoPlayerConfig {
         if (resolution == null) {
             resolution = Resolution.MEDIUM;
         }
-        if (cornerA == null) {
-            cornerA = "";
-        }
-        if (cornerB == null) {
-            cornerB = "";
-        }
         if (roomServer == null || roomServer.isBlank()) {
             roomServer = "127.0.0.1:6667";
+        }
+        if (roomTorProxy == null || roomTorProxy.isBlank()) {
+            roomTorProxy = "auto";
+        }
+        if (roomNickname == null) {
+            roomNickname = "";
+        }
+        if (roomAllowedSites == null) {
+            roomAllowedSites = new ArrayList<>(DEFAULT_ROOM_SITES);
         }
         skyboxTiles = clamp(skyboxTiles, 1, 12);
         frameRate = clamp(frameRate, 10, 60);

@@ -161,19 +161,6 @@ public final class VideoPlayerMod implements ClientModInitializer {
                     projector.stopPlayback(true);
                     return 1;
                 }))
-                .then(ClientCommandManager.literal("corner")
-                    .then(ClientCommandManager.literal("a").executes(context -> {
-                        projector.saveCorner(true);
-                        return 1;
-                    }))
-                    .then(ClientCommandManager.literal("b").executes(context -> {
-                        projector.saveCorner(false);
-                        return 1;
-                    })))
-                .then(ClientCommandManager.literal("clear").executes(context -> {
-                    projector.clearScreen();
-                    return 1;
-                }))
                 .then(ClientCommandManager.literal("window").executes(context -> {
                     pendingScreen = new OverlayEditorScreen(null);
                     return 1;

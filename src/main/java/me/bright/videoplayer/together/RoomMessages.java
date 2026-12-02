@@ -23,8 +23,6 @@ public final class RoomMessages {
         public String title = "";
         public String mode = "";
         public int tiles = 4;
-        public String a = "";
-        public String b = "";
         public boolean fill = true;
         /** True while playing (not paused). */
         public boolean play;
@@ -44,6 +42,8 @@ public final class RoomMessages {
         public boolean loading;
         public double buf;
         public double drift;
+        /** The member refused the leader's link because its site isn't on their allowed list. */
+        public boolean blocked;
     }
 
     public static String encode(Object message) {

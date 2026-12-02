@@ -185,7 +185,7 @@ public final class VideoSettingsScreen extends UiPanelScreen {
 
         place(new UiChoice<>("Display", List.of(DisplayMode.values()), config.displayMode, mode -> mode.label,
             mode -> switch (mode) {
-                case BLOCKS -> "On the block-face screen set in the Placement tab.";
+                case BLOCKS -> "On a block screen marked by two corner markers (see the Placement tab).";
                 case SKYBOX -> "Repeated around the whole sky.";
                 case SCREEN -> "In an on-screen window you can move and resize.";
             }, half(), mode -> config.displayMode = mode), formX, y, half());
@@ -220,13 +220,9 @@ public final class VideoSettingsScreen extends UiPanelScreen {
         cornerY = y;
         y += UiTextField.HEIGHT + gap;
 
-        place(UiButton.secondary("Set corner A", half(), b -> projector().saveCorner(true))
-            .withTooltip("Save the block face you are looking at as the first corner."), formX, y, half());
-        place(UiButton.secondary("Set corner B", half(), b -> projector().saveCorner(false))
-            .withTooltip("Save the block face you are looking at as the opposite corner."), right, y, half());
-        y += 22 + gap;
-        place(UiButton.secondary("Clear block screen", formW, b -> projector().clearScreen())
-            .withTooltip("Forget both corners."), formX, y, formW);
+        place(UiButton.secondary("Look for signs now", formW, b -> projector().rescanSigns())
+            .withIcon(Icon.SEARCH).withTooltip("The mod checks for screen markers every second; this checks right away."),
+            formX, y, formW);
         y += 22 + gap;
 
         skyTiles = place(new UiSlider("Sky tiles", 1, 12, 1, config.skyboxTiles, half(),
@@ -239,8 +235,8 @@ public final class VideoSettingsScreen extends UiPanelScreen {
         y += UiTextField.HEIGHT + gap + 4;
 
         helpY = y;
-        helpTextValue = "Look at a block face and press Set corner A, then look at the opposite corner "
-            + "on the same flat surface and press Set corner B.";
+        helpTextValue = "Block screen: mark opposite corners with two signs that say EMP (any sign) or two item "
+            + "frames holding an enchanted golden apple, on the same wall, floor or ceiling. The video covers them.";
     }
 
     private void buildAudio() {
@@ -338,8 +334,8 @@ public final class VideoSettingsScreen extends UiPanelScreen {
         }
 
         if (cornerY >= 0) {
-            drawCorner(g, "Corner A", projector().cornerText(true), formX, cornerY, half());
-            drawCorner(g, "Corner B", projector().cornerText(false), formX + half() + gap, cornerY, half());
+            boolean found = projector().hasBlockScreen();
+            drawStatusField(g, "Block screen", projector().blockScreenText(), found, formX, cornerY, formW);
         }
         if (helpY >= 0 && helpTextValue != null) {
             int y = helpY;
@@ -353,19 +349,17 @@ public final class VideoSettingsScreen extends UiPanelScreen {
         }
     }
 
-    /** A read-only field showing a saved corner. */
-    private void drawCorner(GuiGraphics g, String label, String value, int x, int y, int w) {
+    /** A read-only field: a label, a value, and a green or red dot. */
+    private void drawStatusField(GuiGraphics g, String label, String value, boolean ok, int x, int y, int w) {
         Ui.roundRect(g, x, y, w, UiTextField.HEIGHT, 14, Ui.FIELD);
         Ui.text(g, font, label, x + 10, y + 6, Ui.TEXT_MUTED);
-        boolean set = value != null;
-        Ui.text(g, font, Ui.ellipsize(font, set ? value : "not set", w - 30), x + 10, y + 17,
-            set ? Ui.TEXT : Ui.TEXT_FAINT);
-        Ui.circle(g, x + w - 14, y + UiTextField.HEIGHT / 2.0, 3.5, set ? Ui.GOOD : Ui.BAD);
+        Ui.text(g, font, Ui.ellipsize(font, value, w - 30), x + 10, y + 17, ok ? Ui.TEXT : Ui.TEXT_FAINT);
+        Ui.circle(g, x + w - 14, y + UiTextField.HEIGHT / 2.0, 3.5, ok ? Ui.GOOD : Ui.BAD);
     }
 
     private static int statusColor(String status) {
         String lower = status.toLowerCase(Locale.ROOT);
-        if (lower.contains("error") || lower.startsWith("set the")) {
+        if (lower.contains("error") || lower.startsWith("place two")) {
             return Ui.BAD;
         }
         if (lower.startsWith("playing") || lower.contains("armed") || lower.startsWith("showing")) {

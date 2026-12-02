@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "me.bright"
-version = "1.1.0"
+version = "1.2.0"
 
 base {
     archivesName.set("Video-Player")

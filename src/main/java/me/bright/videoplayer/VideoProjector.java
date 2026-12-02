@@ -66,7 +66,10 @@ public final class VideoProjector {
     public static final Identifier VIDEO_TEXTURE = Identifier.fromNamespaceAndPath(
         VideoPlayerMod.MOD_ID, "frame"
     );
-    private static final double SURFACE_OFFSET = 0.003;
+    /** Wall signs and item frames sit against the block behind them; the screen goes just in front. */
+    private static final double BACK_MOUNTED_DEPTH = -0.36;
+    /** Standing and hanging signs have their boards in the middle of the block. */
+    private static final double CENTRED_SIGN_DEPTH = 0.075;
     private static final int SKYBOX_COLUMNS_PER_TILE = 12;
     private static final int SKYBOX_ROWS_PER_BAND = 8;
     private static final long KILL_CREDIT_WINDOW_NANOS = TimeUnit.SECONDS.toNanos(10L);
@@ -76,6 +79,7 @@ public final class VideoProjector {
     );
 
     private final VideoPlayerConfig config;
+    private final ScreenMarkers markers = new ScreenMarkers();
 
     /** Local-file playback; null while a web page (or nothing) is playing. */
     private VideoPlayback playback;
@@ -141,6 +145,7 @@ public final class VideoProjector {
 
     public void onDisconnect() {
         stopPlayback(false);
+        markers.clear();
     }
 
     /** The local player hit an entity; remembers other players for Play On Kill. */
@@ -196,6 +201,12 @@ public final class VideoProjector {
     }
 
     public void onTick(Minecraft minecraft) {
+        if (minecraft.level != null && minecraft.player != null) {
+            markers.tick(minecraft.level, minecraft.player.getEyePosition(),
+                minecraft.options.getEffectiveRenderDistance());
+        } else {
+            markers.clear();
+        }
         if (web != null) {
             checkKillFallback(minecraft);
             tickWeb(minecraft, web);
@@ -375,16 +386,6 @@ public final class VideoProjector {
     private int skyboxTiles() {
         WatchTogether.Overrides overrides = roomOverrides();
         return overrides != null ? overrides.tiles() : config.skyboxTiles;
-    }
-
-    private String cornerA() {
-        WatchTogether.Overrides overrides = roomOverrides();
-        return overrides != null ? overrides.cornerA() : config.cornerA;
-    }
-
-    private String cornerB() {
-        WatchTogether.Overrides overrides = roomOverrides();
-        return overrides != null ? overrides.cornerB() : config.cornerB;
     }
 
     private boolean fillVideo() {
@@ -721,8 +722,8 @@ public final class VideoProjector {
         }
         VideoPlayback active = playback;
         if (active == null) {
-            return displayMode() != DisplayMode.BLOCKS || hasSavedScreen()
-                ? "Stopped" : "Set the screen corners";
+            return displayMode() != DisplayMode.BLOCKS || hasBlockScreen()
+                ? "Stopped" : "Place two screen markers";
         }
         if (killPlaybackMode) {
             if (active.state() == PlaybackState.FAILED) {
@@ -882,53 +883,45 @@ public final class VideoProjector {
         replacement.start();
     }
 
-    // ---- screen corners ----------------------------------------------------------
+    // ---- block screen (corner markers) --------------------------------------------------
 
-    public void saveCorner(boolean first) {
-        Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.level == null || !(minecraft.hitResult instanceof BlockHitResult hit)
-            || hit.getType() != HitResult.Type.BLOCK) {
-            warn("Join a world and look directly at the block face for this screen corner.");
-            return;
-        }
-
-        SavedCorner corner = new SavedCorner(
-            minecraft.level.dimension().identifier().toString(),
-            hit.getBlockPos().immutable(),
-            hit.getDirection()
-        );
-        if (!first) {
-            SavedCorner other = parseCorner(config.cornerA);
-            if (other == null) {
-                warn("Set Corner A first.");
-                return;
-            }
-            if (!samePlane(other, corner)) {
-                warn("Corner B must use the same face direction and block plane as Corner A.");
-                return;
-            }
-        }
-
-        if (first) {
-            config.cornerA = corner.encode();
-            SavedCorner other = parseCorner(config.cornerB);
-            if (other != null && !samePlane(corner, other)) {
-                config.cornerB = "";
-            }
-        } else {
-            config.cornerB = corner.encode();
-        }
-        config.save();
-        info("Saved screen Corner " + (first ? "A" : "B") + " at " + shortPos(corner.pos())
-            + " on the " + corner.face().getName() + " face.");
+    /** True when two markers nearby (EMP signs or apple item frames) mark out a screen. */
+    public boolean hasBlockScreen() {
+        return markers.pair() != null;
     }
 
-    public void clearScreen() {
-        stopPlayback(false);
-        config.cornerA = "";
-        config.cornerB = "";
-        config.save();
-        info("Cleared the projector screen.");
+    /** A short description of the block screen for the settings (size and distance, never coordinates). */
+    public String blockScreenText() {
+        ScreenMarkers.Pair pair = markers.pair();
+        if (pair == null) {
+            int found = markers.markersFound();
+            return found == 0 ? "No markers nearby"
+                : found == 1 ? "Only one marker found; add a second"
+                : "Markers don't line up on one flat surface";
+        }
+        BlockPos a = pair.a().pos();
+        BlockPos b = pair.b().pos();
+        int[] size = new int[2];
+        int index = 0;
+        for (Direction.Axis axis : Direction.Axis.values()) {
+            if (axis != pair.normal() && index < 2) {
+                size[index++] = Math.abs(a.get(axis) - b.get(axis)) + 1;
+            }
+        }
+        LocalPlayer player = Minecraft.getInstance().player;
+        String distance = player == null ? ""
+            : ", " + (int) Math.round(Math.sqrt(ScreenMarkers.centre(pair).distanceToSqr(player.getEyePosition())))
+                + " blocks away";
+        return size[0] + " x " + size[1] + " blocks" + distance;
+    }
+
+    /** Looks for screen markers right now instead of waiting for the next check. */
+    public void rescanSigns() {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft.level != null && minecraft.player != null) {
+            markers.scan(minecraft.level, minecraft.player.getEyePosition(),
+                minecraft.options.getEffectiveRenderDistance());
+        }
     }
 
     // ---- playback control ----------------------------------------------------------
@@ -942,9 +935,13 @@ public final class VideoProjector {
             warn("Join a world before playing a video.");
             return;
         }
-        if (displayMode() == DisplayMode.BLOCKS && currentScreen(minecraft.level) == null) {
-            warn("Set both screen corners on the same block-face plane, or choose Screen display mode.");
-            return;
+        if (displayMode() == DisplayMode.BLOCKS) {
+            rescanSigns();
+            if (currentScreen(minecraft.level) == null) {
+                warn("Mark the screen's opposite corners with two signs that say EMP or two item frames "
+                    + "holding an enchanted golden apple (same wall, floor or ceiling), or choose another display.");
+                return;
+            }
         }
 
         MediaSelection source = resolveMediaSelection();
@@ -1398,28 +1395,65 @@ public final class VideoProjector {
     // ---- screen geometry ---------------------------------------------------------
 
     private ScreenGeometry currentScreen(ClientLevel level) {
-        if (level == null) {
+        ScreenMarkers.Pair pair = markers.pair();
+        if (level == null || pair == null) {
             return null;
         }
-        SavedCorner first = parseCorner(cornerA());
-        SavedCorner second = parseCorner(cornerB());
-        if (first == null || second == null || !samePlane(first, second)
-            || !first.dimension().equals(level.dimension().identifier().toString())) {
-            return null;
+        LocalPlayer player = Minecraft.getInstance().player;
+        Vec3 viewer = player != null ? player.getEyePosition() : ScreenMarkers.centre(pair);
+        return signGeometry(pair, viewer);
+    }
+
+    /**
+     * The screen spans the blocks between the two markers. It faces the way the
+     * markers face; when that is ambiguous (sideways hanging signs, signs on a floor)
+     * it faces the viewer. It sits just in front of the markers, hiding them.
+     */
+    private static ScreenGeometry signGeometry(ScreenMarkers.Pair pair, Vec3 viewer) {
+        BlockPos a = pair.a().pos();
+        BlockPos b = pair.b().pos();
+        Direction.Axis normal = pair.normal();
+        double cellCentre = a.get(normal) + 0.5;
+        double side = ScreenMarkers.component(pair.a().front(), normal);
+        if (Math.abs(side) < 0.3) {
+            side = ScreenMarkers.component(pair.b().front(), normal);
         }
-        return geometry(first, second);
-    }
+        boolean signsFaceIt = Math.abs(side) >= 0.3;
+        if (!signsFaceIt) {
+            side = ScreenMarkers.component(viewer, normal) - cellCentre;
+        }
+        Direction face = Direction.fromAxisAndDirection(normal,
+            side >= 0 ? Direction.AxisDirection.POSITIVE : Direction.AxisDirection.NEGATIVE);
+        double depth = signsFaceIt && pair.a().backMounted() && pair.b().backMounted()
+            ? BACK_MOUNTED_DEPTH : CENTRED_SIGN_DEPTH;
+        double plane = cellCentre + face.getAxisDirection().getStep() * depth;
 
-    /** "x, y, z (face)" for a saved corner, or null when it is not set. */
-    public String cornerText(boolean first) {
-        SavedCorner corner = parseCorner(first ? cornerA() : cornerB());
-        return corner == null ? null : shortPos(corner.pos()) + " (" + corner.face().getName() + ")";
-    }
-
-    public boolean hasSavedScreen() {
-        SavedCorner first = parseCorner(cornerA());
-        SavedCorner second = parseCorner(cornerB());
-        return first != null && second != null && samePlane(first, second);
+        double minX = Math.min(a.getX(), b.getX());
+        double minY = Math.min(a.getY(), b.getY());
+        double minZ = Math.min(a.getZ(), b.getZ());
+        double maxX = Math.max(a.getX(), b.getX()) + 1.0;
+        double maxY = Math.max(a.getY(), b.getY()) + 1.0;
+        double maxZ = Math.max(a.getZ(), b.getZ()) + 1.0;
+        ScreenVertex[] vertices = switch (face) {
+            case NORTH -> quad(new Vec3(maxX, minY, plane), new Vec3(minX, minY, plane),
+                new Vec3(minX, maxY, plane), new Vec3(maxX, maxY, plane));
+            case SOUTH -> quad(new Vec3(minX, minY, plane), new Vec3(maxX, minY, plane),
+                new Vec3(maxX, maxY, plane), new Vec3(minX, maxY, plane));
+            case WEST -> quad(new Vec3(plane, minY, minZ), new Vec3(plane, minY, maxZ),
+                new Vec3(plane, maxY, maxZ), new Vec3(plane, maxY, minZ));
+            case EAST -> quad(new Vec3(plane, minY, maxZ), new Vec3(plane, minY, minZ),
+                new Vec3(plane, maxY, minZ), new Vec3(plane, maxY, maxZ));
+            case UP -> quad(new Vec3(minX, plane, maxZ), new Vec3(maxX, plane, maxZ),
+                new Vec3(maxX, plane, minZ), new Vec3(minX, plane, minZ));
+            case DOWN -> quad(new Vec3(minX, plane, minZ), new Vec3(maxX, plane, minZ),
+                new Vec3(maxX, plane, maxZ), new Vec3(minX, plane, maxZ));
+        };
+        Vec3 center = new Vec3(
+            normal == Direction.Axis.X ? plane : (minX + maxX) * 0.5,
+            normal == Direction.Axis.Y ? plane : (minY + maxY) * 0.5,
+            normal == Direction.Axis.Z ? plane : (minZ + maxZ) * 0.5
+        );
+        return new ScreenGeometry(vertices, center, face, new AABB(minX, minY, minZ, maxX, maxY, maxZ));
     }
 
     // ---- media files -------------------------------------------------------------
@@ -1531,73 +1565,6 @@ public final class VideoProjector {
         return message == null || message.isBlank() ? root.getClass().getSimpleName() : message;
     }
 
-    private static boolean samePlane(SavedCorner first, SavedCorner second) {
-        if (!first.dimension().equals(second.dimension()) || first.face() != second.face()) {
-            return false;
-        }
-        return switch (first.face().getAxis()) {
-            case X -> first.pos().getX() == second.pos().getX();
-            case Y -> first.pos().getY() == second.pos().getY();
-            case Z -> first.pos().getZ() == second.pos().getZ();
-        };
-    }
-
-    private static ScreenGeometry geometry(SavedCorner first, SavedCorner second) {
-        BlockPos a = first.pos();
-        BlockPos b = second.pos();
-        double minX = Math.min(a.getX(), b.getX());
-        double minY = Math.min(a.getY(), b.getY());
-        double minZ = Math.min(a.getZ(), b.getZ());
-        double maxX = Math.max(a.getX(), b.getX()) + 1.0;
-        double maxY = Math.max(a.getY(), b.getY()) + 1.0;
-        double maxZ = Math.max(a.getZ(), b.getZ()) + 1.0;
-        Direction face = first.face();
-        ScreenVertex[] vertices = switch (face) {
-            case NORTH -> quad(
-                new Vec3(maxX, minY, minZ - SURFACE_OFFSET),
-                new Vec3(minX, minY, minZ - SURFACE_OFFSET),
-                new Vec3(minX, maxY, minZ - SURFACE_OFFSET),
-                new Vec3(maxX, maxY, minZ - SURFACE_OFFSET)
-            );
-            case SOUTH -> quad(
-                new Vec3(minX, minY, maxZ + SURFACE_OFFSET),
-                new Vec3(maxX, minY, maxZ + SURFACE_OFFSET),
-                new Vec3(maxX, maxY, maxZ + SURFACE_OFFSET),
-                new Vec3(minX, maxY, maxZ + SURFACE_OFFSET)
-            );
-            case WEST -> quad(
-                new Vec3(minX - SURFACE_OFFSET, minY, minZ),
-                new Vec3(minX - SURFACE_OFFSET, minY, maxZ),
-                new Vec3(minX - SURFACE_OFFSET, maxY, maxZ),
-                new Vec3(minX - SURFACE_OFFSET, maxY, minZ)
-            );
-            case EAST -> quad(
-                new Vec3(maxX + SURFACE_OFFSET, minY, maxZ),
-                new Vec3(maxX + SURFACE_OFFSET, minY, minZ),
-                new Vec3(maxX + SURFACE_OFFSET, maxY, minZ),
-                new Vec3(maxX + SURFACE_OFFSET, maxY, maxZ)
-            );
-            case UP -> quad(
-                new Vec3(minX, maxY + SURFACE_OFFSET, maxZ),
-                new Vec3(maxX, maxY + SURFACE_OFFSET, maxZ),
-                new Vec3(maxX, maxY + SURFACE_OFFSET, minZ),
-                new Vec3(minX, maxY + SURFACE_OFFSET, minZ)
-            );
-            case DOWN -> quad(
-                new Vec3(minX, minY - SURFACE_OFFSET, minZ),
-                new Vec3(maxX, minY - SURFACE_OFFSET, minZ),
-                new Vec3(maxX, minY - SURFACE_OFFSET, maxZ),
-                new Vec3(minX, minY - SURFACE_OFFSET, maxZ)
-            );
-        };
-        Vec3 center = new Vec3(
-            (minX + maxX) * 0.5 + face.getStepX() * SURFACE_OFFSET,
-            (minY + maxY) * 0.5 + face.getStepY() * SURFACE_OFFSET,
-            (minZ + maxZ) * 0.5 + face.getStepZ() * SURFACE_OFFSET
-        );
-        return new ScreenGeometry(vertices, center, face, new AABB(minX, minY, minZ, maxX, maxY, maxZ));
-    }
-
     private static ScreenVertex[] quad(Vec3 bottomLeft, Vec3 bottomRight, Vec3 topRight, Vec3 topLeft) {
         return new ScreenVertex[] {
             new ScreenVertex(bottomLeft, 0.0f, 1.0f),
@@ -1607,41 +1574,8 @@ public final class VideoProjector {
         };
     }
 
-    private static SavedCorner parseCorner(String encoded) {
-        if (encoded == null || encoded.isBlank()) {
-            return null;
-        }
-        String[] parts = encoded.split(";", -1);
-        if (parts.length != 5) {
-            return null;
-        }
-        try {
-            Direction face = Direction.byName(parts[4]);
-            if (face == null) {
-                return null;
-            }
-            return new SavedCorner(
-                parts[0],
-                new BlockPos(Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), Integer.parseInt(parts[3])),
-                face
-            );
-        } catch (NumberFormatException exception) {
-            return null;
-        }
-    }
-
-    private static String shortPos(BlockPos pos) {
-        return pos.getX() + ", " + pos.getY() + ", " + pos.getZ();
-    }
-
     private static String formatTime(int seconds) {
         return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
-    }
-
-    private record SavedCorner(String dimension, BlockPos pos, Direction face) {
-        private String encode() {
-            return dimension + ";" + pos.getX() + ";" + pos.getY() + ";" + pos.getZ() + ";" + face.getName();
-        }
     }
 
     private record ScreenVertex(Vec3 position, float u, float v) {
