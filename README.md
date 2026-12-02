@@ -5,16 +5,17 @@ block faces, around the sky, or in an on-screen window.
 
 ## Install
 
-Put `Video-Player-<version>.jar` and Fabric API in the instance's `mods`
-folder.
+Put `Video-Player-<version>.jar` and Fabric API (0.141.3 or newer) in the
+instance's `mods` folder. That's all.
 
+- **Web links** (YouTube, Twitch, any site) use
+  [MCEF Modern](https://modrinth.com/mod/mcef-modern), which is **bundled
+  inside the jar**. The first time a link is opened it downloads Chromium (a
+  large download) into `config/mcef-modern`. To use a newer MCEF Modern, put
+  it in `mods`; Fabric picks the newest. MCEF Modern is LGPL-2.1; its license
+  and source links are in the jar under `videoplayer/`.
 - **Local files** need FFmpeg (and FFprobe, for seeking) installed, or its
   full path set in the settings.
-- **Web links** (YouTube, Twitch, any site) need
-  [MCEF Modern](https://modrinth.com/mod/mcef-modern) 0.3.3 or newer for
-  1.21.11. It embeds Chromium; the first time a link is opened it downloads
-  Chromium (a large download) into `config/mcef-modern`. Without MCEF Modern
-  the mod still loads and plays local files.
 
 ### What plays in the browser
 
@@ -107,8 +108,50 @@ Commands: `/video`, `/video play`, `/video pause`, `/video stop`,
 
 Settings are saved in `config/videoplayer.json`.
 
+## Privacy
+
+### Your IP address is safe
+
+- **Other players never see it.** In a room, everyone's game talks only to the
+  room server. Nothing your game sends contains your IP address, and the room
+  server never passes addresses on to anyone.
+- **The room server doesn't record IP addresses.** The connection is
+  encrypted end to end, and your mod only talks to the exact server named in
+  your access code, so nobody in between can read it or pretend to be the
+  server. (As with any internet connection, the network the server runs on can
+  see which addresses connect, but not what is said.)
+- **Want the room server not to see your IP at all?** Turn on **Use Tor** in
+  Together (needs Tor or the Tor Browser running). It's optional.
+- **A room leader can't use a link to find your IP.** In a room, your game
+  only opens `https` links from trusted sites (YouTube, Twitch, Vimeo,
+  Dailymotion by default) and refuses anything else, so nobody can send you to
+  a page that records visitors.
+- **As in any browser**, the video site you watch (for example YouTube) sees
+  your IP while it streams the video to you, and the first time the built-in
+  browser starts it downloads Chromium from public download servers.
+
+### What a room gets from you
+
+- Your room nickname (your Minecraft name if you leave it blank).
+- An anonymous ID for this computer, so you stay signed in. It reveals nothing
+  about your computer and is different for every server.
+- If you lead the room: the link and title of what's playing, and the display
+  mode, sky tiles and Fill Video setting.
+- Playback status: playing or paused, how far into the video, and how much has
+  loaded.
+
+Nothing else: no coordinates, no world or Minecraft server details, no files.
+
+### Coordinates are never a factor
+
+Block screens are found from the markers in your own game (signs that say EMP
+or item frames holding an enchanted golden apple), not from coordinates.
+Positions are only used inside your own game to draw the screen where the
+markers are and to fade its sound with distance. They are never saved, never
+shown, and never sent anywhere. Rooms don't share locations at all: each
+player's game finds the markers near them.
+
 ## Build
 
 Requires Java 21. Run `./gradlew build` (`gradlew.bat build` on Windows).
-The jar is written to `build/libs/`. MCEF Modern is compiled against but not
-bundled.
+The jar is written to `build/libs/`, with MCEF Modern nested inside it.

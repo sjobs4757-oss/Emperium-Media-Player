@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "me.bright"
-version = "1.2.0"
+version = "1.3.0"
 
 base {
     archivesName.set("Video-Player")
@@ -32,11 +32,15 @@ dependencies {
     modImplementation("net.fabricmc:fabric-loader:0.18.4")
     modImplementation("net.fabricmc.fabric-api:fabric-api:0.141.1+1.21.11")
 
-    // Web links open in MCEF Modern's embedded Chromium. It is optional at
-    // runtime (local files work without it), so it is only compiled against.
-    modCompileOnly("net.dimaskama:mcef-modern:0.3.3+mc1.21.11.jcef146.0.10") {
+    // Web links open in MCEF Modern's embedded Chromium. It is bundled inside
+    // the jar (jar-in-jar), so players don't install it separately; a newer
+    // MCEF Modern in the mods folder replaces the bundled one. LGPL-2.1: see
+    // src/main/resources/videoplayer/THIRD_PARTY_NOTICES.md.
+    val mcef = "net.dimaskama:mcef-modern:0.3.3+mc1.21.11.jcef146.0.10"
+    modCompileOnly(mcef) {
         isTransitive = false
     }
+    include(mcef)
     compileOnly("me.friwi:jcef-api:jcef-d3de827+cef-146.0.10+g8219561+chromium-146.0.7680.179")
 }
 
