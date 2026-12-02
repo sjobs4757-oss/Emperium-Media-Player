@@ -323,7 +323,7 @@ public final class RoomsScreen extends UiPanelScreen {
                 int centre = rowY + h / 2;
                 int dot = member.leader() ? Ui.ACCENT : member.ready() ? Ui.GOOD : Ui.WARN;
                 Ui.circle(g, x + 9, centre, 3, dot);
-                String name = member.nick() + (member.self() ? " (you)" : "");
+                String name = member.nick() + (member.self() ? " (you)" : "") + (member.anySite() ? "  [any site]" : "");
                 String status = member.status();
                 int statusW = Math.min(f.width(status), w / 2);
                 Ui.text(g, f, Ui.ellipsize(f, name, w - 30 - statusW - 8), x + 18, centre - 3, Ui.TEXT);

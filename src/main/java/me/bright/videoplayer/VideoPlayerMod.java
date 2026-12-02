@@ -5,6 +5,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import me.bright.videoplayer.gui.BrowserScreen;
 import me.bright.videoplayer.gui.OverlayEditorScreen;
 import me.bright.videoplayer.gui.RoomsScreen;
+import me.bright.videoplayer.gui.UnsafeSitesScreen;
 import me.bright.videoplayer.gui.VideoOverlay;
 import me.bright.videoplayer.gui.VideoSettingsScreen;
 import me.bright.videoplayer.together.WatchTogether;
@@ -171,6 +172,10 @@ public final class VideoPlayerMod implements ClientModInitializer {
                 }))
                 .then(ClientCommandManager.literal("room").executes(context -> {
                     pendingScreen = new RoomsScreen(null);
+                    return 1;
+                }))
+                .then(ClientCommandManager.literal("unsafe").executes(context -> {
+                    pendingScreen = new UnsafeSitesScreen(null);
                     return 1;
                 }))
                 .then(ClientCommandManager.literal("file")

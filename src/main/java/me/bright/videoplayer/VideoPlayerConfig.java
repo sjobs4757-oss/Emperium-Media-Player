@@ -79,6 +79,11 @@ public final class VideoPlayerConfig {
     public String roomTorProxy = "auto";
     /** Name shown to others in rooms; blank uses the Minecraft username. */
     public String roomNickname = "";
+    /**
+     * Rooms may play sites that aren't on the allowed list. Off by default; turned on only
+     * after the /video unsafe warning. A leader shares such sites only if everyone has it on.
+     */
+    public boolean roomAllowAnySite = false;
     /** Sites a room leader's links may come from; other links are not opened. */
     public List<String> roomAllowedSites = new ArrayList<>(DEFAULT_ROOM_SITES);
     public double killVideoSeconds = 3.0;

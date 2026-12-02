@@ -33,6 +33,8 @@ public final class RoomMessages {
         public boolean live;
         /** True while the leader waits for everyone to buffer before starting. */
         public boolean hold;
+        /** The leader is on a site that isn't on the allowed list and not everyone allows unknown sites. */
+        public boolean gated;
     }
 
     /** Sent by every member: how loaded and how in-sync they are. */
@@ -44,6 +46,8 @@ public final class RoomMessages {
         public double drift;
         /** The member refused the leader's link because its site isn't on their allowed list. */
         public boolean blocked;
+        /** The member turned on unknown sites (after the warning). */
+        public boolean anySite;
     }
 
     public static String encode(Object message) {

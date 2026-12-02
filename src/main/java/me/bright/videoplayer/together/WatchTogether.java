@@ -55,7 +55,7 @@ public final class WatchTogether {
     public record RoomInfo(String name, int members, boolean locked, String leader, String topic) {
     }
 
-    public record Member(String nick, boolean leader, boolean self, String status, boolean ready) {
+    public record Member(String nick, boolean leader, boolean self, String status, boolean ready, boolean anySite) {
     }
 
     /** Display settings a member takes from the leader instead of their own config. */
@@ -123,6 +123,7 @@ public final class WatchTogether {
     private long holdStartedAt;
     private boolean sendSoon;
     private String lastTopic = "";
+    private String lastGatedUrl = "";
 
     // Member
     private RoomMessages.State state;
@@ -216,6 +217,9 @@ public final class WatchTogether {
                 if (blockedLink) {
                     yield "Refused the leader's link (site not allowed)";
                 }
+                if (state.gated) {
+                    yield "Leader's site needs everyone to allow unknown sites";
+                }
                 if (state.url.isEmpty()) {
                     yield "The leader isn't playing a web video";
                 }
@@ -248,7 +252,9 @@ public final class WatchTogether {
                 text = String.format(Locale.ROOT, "%s, %.0f s buffered, %+.1f s",
                     ready ? "ready" : "buffering", member.status.buf, member.status.drift);
             }
-            list.add(new Member(member.nick, leader, self, text, ready));
+            boolean anySite = self ? config.roomAllowAnySite
+                : member.status != null && now - member.statusAt <= STATUS_STALE_MS && member.status.anySite;
+            list.add(new Member(member.nick, leader, self, text, ready, anySite));
         }
         return list;
     }
@@ -341,7 +347,23 @@ public final class WatchTogether {
      * leader can't send everyone's browser to a page that records visitors' IP addresses.
      */
     public boolean isAllowedRoomLink(String url) {
-        return RoomLinks.isAllowed(url, config.roomAllowedSites);
+        return RoomLinks.isAllowed(url, config.roomAllowedSites)
+            || (config.roomAllowAnySite && RoomLinks.isPublicWebUrl(url));
+    }
+
+    /** Whether every other member of the room has turned on unknown sites (fresh status only). */
+    private List<String> membersWithoutAnySite() {
+        List<String> missing = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (MemberState member : members.values()) {
+            if (member.nick.equalsIgnoreCase(myNick)) {
+                continue;
+            }
+            if (member.status == null || now - member.statusAt > STATUS_STALE_MS || !member.status.anySite) {
+                missing.add(member.nick);
+            }
+        }
+        return missing;
     }
 
     private static String hostOf(String url) {
@@ -836,6 +858,31 @@ public final class WatchTogether {
         String url = currentLeaderUrl();
         boolean others = members.size() > 1;
 
+        // An unknown site is only shared when the leader and every member turned unknown sites on.
+        boolean gated = false;
+        if (!url.isEmpty() && !RoomLinks.isAllowed(url, config.roomAllowedSites)) {
+            List<String> missing = membersWithoutAnySite();
+            if (!config.roomAllowAnySite || !RoomLinks.isPublicWebUrl(url) || !missing.isEmpty()) {
+                gated = true;
+                if (!url.equals(lastGatedUrl) || ticks % 600 == 0) {
+                    lastGatedUrl = url;
+                    if (!config.roomAllowAnySite) {
+                        warn("Not sharing " + RoomLinks.hostOf(url) + " with the room: it isn't a trusted site. "
+                            + "Everyone, including you, must turn on unknown sites (/video unsafe) to share it.");
+                    } else if (!RoomLinks.isPublicWebUrl(url)) {
+                        warn("Not sharing " + RoomLinks.hostOf(url) + ": local network addresses are never shared.");
+                    } else {
+                        warn("Not sharing " + RoomLinks.hostOf(url) + " until these members turn on unknown "
+                            + "sites (/video unsafe): " + String.join(", ", missing));
+                    }
+                }
+                url = "";
+            }
+        }
+        if (!gated) {
+            lastGatedUrl = "";
+        }
+
         if (!url.equals(lastLeaderUrl)) {
             lastLeaderUrl = url;
             sendSoon = true;
@@ -868,6 +915,7 @@ public final class WatchTogether {
         next.pos = page == null ? 0.0 : page.positionSeconds();
         next.live = page != null && page.isLive();
         next.hold = hold;
+        next.gated = gated;
         next.at = serverNow();
 
         ticksSinceSent++;
@@ -1024,6 +1072,7 @@ public final class WatchTogether {
         RoomMessages.Status status = new RoomMessages.Status();
         status.loading = page == null || !page.hasVideo();
         status.blocked = blockedLink;
+        status.anySite = config.roomAllowAnySite;
         if (page != null && page.hasVideo()) {
             status.buf = Math.round(page.bufferedAheadSeconds() * 10.0) / 10.0;
             status.drift = Math.round(lastDrift * 100.0) / 100.0;

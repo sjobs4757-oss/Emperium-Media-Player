@@ -101,13 +101,19 @@ Rooms let a group watch the same web video in sync. Open them with **F10**,
 - Members only open `https` links from allowed sites: YouTube, Twitch, Vimeo
   and Dailymotion by default (`roomAllowedSites` in `config/videoplayer.json`).
   Other links are refused, so a leader can't send everyone to an arbitrary page.
+- **Unknown websites** (`/video unsafe`): after a warning you must acknowledge,
+  this lets rooms open sites that aren't on the trusted list. A leader can only
+  share such a site when the leader and every member have it on; anyone who
+  hasn't is listed to the leader, and their own game refuses the site anyway.
+  Local network addresses are always blocked. The member list marks who has it
+  on with `[any site]`. Run `/video unsafe` again to turn it off.
 
 A block screen only shows for people who are in the same world or server as
 its markers.
 
 Commands: `/video`, `/video play`, `/video pause`, `/video stop`,
 `/video window`,
-`/video browser`, `/video room`, `/video file <link or path>`.
+`/video browser`, `/video room`, `/video unsafe`, `/video file <link or path>`.
 
 Settings are saved in `config/videoplayer.json`.
 
@@ -128,7 +134,8 @@ Settings are saved in `config/videoplayer.json`.
 - **A room leader can't use a link to find your IP.** In a room, your game
   only opens `https` links from trusted sites (YouTube, Twitch, Vimeo,
   Dailymotion by default) and refuses anything else, so nobody can send you to
-  a page that records visitors.
+  a page that records visitors. The exception is if you turn on **unknown
+  websites** (`/video unsafe`): then any site the leader opens can see your IP.
 - **As in any browser**, the video site you watch (for example YouTube) sees
   your IP while it streams the video to you, and the first time the built-in
   browser starts it downloads Chromium from public download servers.
@@ -154,7 +161,124 @@ markers are and to fade its sound with distance. They are never saved, never
 shown, and never sent anywhere. Rooms don't share locations at all: each
 player's game finds the markers near them.
 
-## Build
+## Build the jar yourself
 
-Requires Java 21. Run `./gradlew build` (`gradlew.bat build` on Windows).
-The jar is written to `build/libs/`, with MCEF Modern nested inside it.
+You don't have to trust a jar someone sends you: you can build the exact same
+one from this source code.
+
+### What you need
+
+- **A Java 21 JDK** (the development kit, not just a runtime). Any build works,
+  for example [Eclipse Temurin 21](https://adoptium.net/temurin/releases/?version=21).
+  Check with `java -version`, which should print `21`.
+- **Git**, to download the source (or use the repository's "Download ZIP"
+  button and unzip it).
+- An internet connection for the first build. Nothing else: Gradle, Minecraft
+  and every library are downloaded automatically.
+
+### Steps
+
+1. Download the source and open a terminal in its folder:
+   ```bash
+   git clone <this repository's URL>
+   cd video-player-mod
+   ```
+2. Build:
+   - Linux / macOS: `./gradlew build`
+   - Windows: `gradlew.bat build`
+
+   The first build takes a few minutes while it downloads Gradle, Minecraft
+   and the libraries; later builds take seconds. It ends with
+   `BUILD SUCCESSFUL`.
+3. The jar is `build/libs/Emperium-Media-Player-<version>.jar`, with MCEF
+   Modern already inside. Copy it into your instance's `mods` folder (remove
+   any older Emperium Media Player or Video Player jar first).
+
+**If it fails:**
+- *"Unsupported class file major version"* or a Java version error: Gradle
+  found the wrong Java. Set `JAVA_HOME` to your Java 21 JDK and try again.
+- *"Could not resolve"* or download errors: check your internet connection
+  and run the build again; downloads resume.
+- To start completely fresh: `./gradlew clean build`.
+
+The Gradle download itself is checked against a pinned SHA-256 checksum
+(`gradle/wrapper/gradle-wrapper.properties`), so a tampered Gradle is refused.
+
+## Check that it's safe yourself
+
+### 1. Compare checksums
+
+Builds are reproducible: the same source gives a byte-for-byte identical jar.
+Build it yourself (above) and compare your jar's SHA-256 with the jar you were
+given:
+
+- Linux: `sha256sum Emperium-Media-Player-<version>.jar`
+- macOS: `shasum -a 256 Emperium-Media-Player-<version>.jar`
+- Windows (PowerShell): `Get-FileHash Emperium-Media-Player-<version>.jar`
+
+The same version built with Java 21 should give the same checksum. If yours
+differs (a very different JDK can compile slightly differently), compare the
+contents instead (step 3).
+
+### 2. Check that the bundled MCEF Modern is the official one
+
+The jar carries MCEF Modern 0.3.3 unchanged. Its published SHA-256 is:
+
+```
+5d7b0da06c97085fde4f76bc1b98fe2765a270a006dd8b37d903bd479eb27dda
+```
+
+Extract it and compare (Linux/macOS):
+
+```bash
+unzip -p Emperium-Media-Player-<version>.jar \
+  META-INF/jars/mcef-modern-0.3.3+mc1.21.11.jcef146.0.10.jar | sha256sum
+```
+
+On Windows, open the jar with 7-Zip, extract that file from `META-INF/jars/`,
+and run `Get-FileHash` on it.
+
+### 3. See what's inside
+
+```bash
+unzip -l Emperium-Media-Player-<version>.jar
+```
+
+You should only see: compiled classes under `me/bright/videoplayer/`, the
+in-page script `videoplayer/web/agent.js`, the language file
+(`assets/videoplayer/lang/en_us.json`), the mod's info file
+(`fabric.mod.json`), the mixin config, `META-INF/MANIFEST.MF`, the
+third-party notice and license texts under `videoplayer/`, and the MCEF Modern
+jar in `META-INF/jars/`. No other programs are bundled.
+
+### 4. Read the parts that matter
+
+| What | Where in the source |
+|---|---|
+| Everything sent to a room (two message types) | `together/RoomMessages.java`, and the `client.send` calls in `together/WatchTogether.java` |
+| The connection: encryption, certificate pin, optional Tor | `together/IrcClient.java` |
+| Which links rooms may open, and local-network blocking | `together/RoomLinks.java` |
+| Access codes | `together/Invite.java` |
+| The anonymous computer ID | `together/Hwid.java` |
+| Screen markers (no coordinates saved or sent) | `ScreenMarkers.java` |
+| The script run inside web pages (finds the video, volume, Fill Video) | `src/main/resources/videoplayer/web/agent.js` |
+| Chromium start-up settings | `mixin/McefStartupMixin.java` |
+| Local video files (runs your system's FFmpeg) | `media/VideoPlayback.java` |
+
+Java files are under `src/main/java/me/bright/videoplayer/`.
+
+### 5. Know what it connects to
+
+You can watch this with any network monitor (Wireshark; Resource Monitor's
+Network tab on Windows; `ss -tpn` on Linux).
+
+- **The room server named in your access code**, only after you open
+  Together, and until you press Disconnect or quit the game.
+- **Web pages** that you, or a room leader, open in the built-in browser.
+- **On the browser's first start**, MCEF Modern downloads Chromium from
+  `github.com` (jcefmaven releases) or `repo.maven.apache.org`. Like any
+  browser, Chromium can also make its own background requests for components
+  it needs.
+
+Nothing else: no analytics, no telemetry, no update checks. Local video files
+are read from your disk by FFmpeg and never uploaded.
